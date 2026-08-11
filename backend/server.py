@@ -137,7 +137,7 @@ async def get_picks(
 @app.get("/api/picks/editor-daily")
 async def editor_daily():
     """Deterministic hand-picked daily read — same for everyone that day."""
-    all_picks = [strip_id(doc) async for doc in picks_col.find({"source": "curated"}).sort("id", 1)]
+    all_picks = [strip_id(doc) async for doc in picks_col.find({"source": "curated"}).sort("id", 1).limit(2000)]
     if not all_picks:
         raise HTTPException(status_code=404, detail="No curated picks yet")
     now = datetime.now(timezone.utc)
@@ -245,7 +245,7 @@ async def spin_roulette(
     seen = set(await _seen_pick_ids(session_id, limit=20))
     excluded |= seen
 
-    all_picks = [strip_id(doc) async for doc in picks_col.find({})]
+    all_picks = [strip_id(doc) async for doc in picks_col.find({}).limit(2000)]
     available = [p for p in all_picks if p["id"] not in excluded]
     if not available:
         available = all_picks
@@ -277,7 +277,7 @@ async def spin_roulette(
 @app.get("/api/roulette/surprise")
 async def surprise_me(session_id: str = Query(...)):
     """Stronger variety guarantee: avoid recent categories, cultures, and genres."""
-    all_picks = [strip_id(doc) async for doc in picks_col.find({})]
+    all_picks = [strip_id(doc) async for doc in picks_col.find({}).limit(2000)]
     seen_ids = set(await _seen_pick_ids(session_id, limit=40))
 
     # Track recently seen facets to actively diversify
@@ -404,7 +404,7 @@ async def weekly_challenge():
     for kw in theme["match_any"]:
         for field in ("genre", "culture", "category", "mood"):
             or_clauses.append({field: {"$regex": kw, "$options": "i"}})
-    cursor = picks_col.find({"$or": or_clauses}) if or_clauses else picks_col.find({})
+    cursor = picks_col.find({"$or": or_clauses}).limit(60) if or_clauses else picks_col.find({}).limit(60)
     picks = [strip_id(doc) async for doc in cursor]
     # Cap the featured list, deterministically shuffled by week
     rng = random.Random(week)
@@ -638,7 +638,7 @@ async def theme_recap(session_id: str = Query(...), week_index: Optional[int] = 
 @app.get("/api/passport")
 async def reader_passport(session_id: str = Query(...)):
     """Return a passport-style grouping of every culture the reader has opened."""
-    cursor = history_col.find({"session_id": session_id}).sort("seen_at", -1)
+    cursor = history_col.find({"session_id": session_id}).sort("seen_at", -1).limit(1000)
     seen: Dict[str, str] = {}
     order: List[str] = []
     async for doc in cursor:

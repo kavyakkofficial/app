@@ -71,6 +71,7 @@ class ReflectionRequest(BaseModel):
     culture: Optional[str] = None
     category: Optional[str] = None
     mood: Optional[str] = None
+    follow_up_to: Optional[str] = None
 
 
 class CustomPickRequest(BaseModel):
@@ -326,6 +327,7 @@ async def save_reflection(req: ReflectionRequest):
         "culture": req.culture,
         "category": req.category,
         "mood": req.mood,
+        "follow_up_to": req.follow_up_to,
         "created_at": now_iso(),
     }
     await reflections_col.insert_one(ref)

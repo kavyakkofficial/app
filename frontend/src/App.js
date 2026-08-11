@@ -58,6 +58,8 @@ export default function App() {
     const today = new Date().toISOString().slice(0, 10);
     return localStorage.getItem("literary-editor-dismissed") === today;
   });
+  const [revisiting, setRevisiting] = useState(null);
+  const [followUpText, setFollowUpText] = useState("");
 
   const favoriteIds = useMemo(() => new Set(favorites.map((f) => f.id)), [favorites]);
   const isFavorite = pick && favoriteIds.has(pick.id);
@@ -140,6 +142,8 @@ export default function App() {
         setRating(0);
         setUnlocked(false);
         setSpinning(false);
+        setRevisiting(null);
+        setFollowUpText("");
         setDrawCount((n) => n + (initial ? 0 : 1));
         setPage("roulette");
         if (mode === "surprise") toast.success("A wildly different draw arrives.");
@@ -191,9 +195,46 @@ export default function App() {
   const openReflection = async (reflectionItem) => {
     try {
       const data = await api(`/picks/${reflectionItem.pick_id}`);
-      if (data.pick) openPick(data.pick);
+      if (data.pick) {
+        setRevisiting(reflectionItem);
+        setFollowUpText("");
+        setPick(data.pick);
+        setUnlocked(true);
+        setReflection("");
+        setRating(0);
+        setPage("roulette");
+      }
     } catch {
       toast.error("That reading has walked off the shelf.");
+    }
+  };
+
+  const submitFollowUp = async (event) => {
+    event.preventDefault();
+    if (!followUpText.trim() || !revisiting) return;
+    try {
+      await api("/reflections", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          session_id: sessionId,
+          pick_id: revisiting.pick_id,
+          pick_title: revisiting.pick_title,
+          author: revisiting.author,
+          rating: revisiting.rating,
+          reflection: followUpText.trim(),
+          genre: revisiting.genre,
+          culture: revisiting.culture,
+          category: revisiting.category,
+          mood: revisiting.mood,
+          follow_up_to: revisiting.id,
+        }),
+      });
+      setFollowUpText("");
+      refreshReflections();
+      toast.success("A new layer added to your thought.");
+    } catch {
+      toast.error("The follow-up could not be saved.");
     }
   };
 
@@ -219,6 +260,8 @@ export default function App() {
     setUnlocked(true);
     setReflection("");
     setRating(0);
+    setRevisiting(null);
+    setFollowUpText("");
     setPage("roulette");
   };
 
@@ -270,7 +313,11 @@ export default function App() {
           challenge={challenge} onOpenChallenge={() => changePage("challenge")}
           editor={editor} editorDismissed={editorDismissed} dismissEditor={dismissEditor}
           openEditorPick={() => editor && openPick(editor.pick)}
-          streak={streak} />
+          streak={streak}
+          revisiting={revisiting} followUpText={followUpText}
+          setFollowUpText={setFollowUpText} submitFollowUp={submitFollowUp}
+          followUps={revisiting ? history.filter((h) => h.follow_up_to === revisiting.id) : []}
+          onExitRevisit={() => { setRevisiting(null); setFollowUpText(""); }} />
       )}
       {page === "challenge" && (
         <Challenge challenge={challenge} streak={streak}
@@ -304,7 +351,8 @@ export default function App() {
 function Roulette({ pick, spinning, unlocked, reflection, setReflection, rating, setRating,
   submitReflection, spin, drawCount, genres, setGenres, mood, setMood,
   isFavorite, toggleFavorite, personalized, drawMode, strength, toggleStrength,
-  challenge, onOpenChallenge, editor, editorDismissed, dismissEditor, openEditorPick, streak }) {
+  challenge, onOpenChallenge, editor, editorDismissed, dismissEditor, openEditorPick, streak,
+  revisiting, followUpText, setFollowUpText, submitFollowUp, followUps, onExitRevisit }) {
   if (!pick) return <div className="empty-state" data-testid="roulette-loading">Opening the reading room…</div>;
 
   const drawNum = String(drawCount + 1).padStart(2, "0");
@@ -351,6 +399,42 @@ function Roulette({ pick, spinning, unlocked, reflection, setReflection, rating,
         )}
         <span className="challenge-cta">Enter <ArrowRight size={14} /></span>
       </button>
+    )}
+
+    {revisiting && (
+      <section className="revisit-panel" data-testid="revisit-panel">
+        <div className="revisit-heading">
+          <div>
+            <p className="eyebrow">REVISITING · {revisiting.rating}/5</p>
+            <h3>You wrote before:</h3>
+          </div>
+          <button className="revisit-close" onClick={onExitRevisit} data-testid="revisit-close-button" aria-label="Exit revisit">
+            <X size={16} />
+          </button>
+        </div>
+        <blockquote data-testid="revisit-original">&ldquo;{revisiting.reflection}&rdquo;</blockquote>
+        {followUps && followUps.length > 0 && (
+          <ul className="revisit-thread" data-testid="revisit-thread">
+            {followUps.slice().reverse().map((fu) => (
+              <li key={fu.id} data-testid={`revisit-followup-${fu.id}`}>
+                <span className="revisit-arrow">↳</span> &ldquo;{fu.reflection}&rdquo;
+              </li>
+            ))}
+          </ul>
+        )}
+        <form onSubmit={submitFollowUp} className="revisit-form">
+          <input
+            value={followUpText}
+            maxLength="200"
+            onChange={(e) => setFollowUpText(e.target.value)}
+            placeholder="Layer a fresh thought on top…"
+            data-testid="followup-input"
+          />
+          <button type="submit" className="primary-button" disabled={!followUpText.trim()} data-testid="submit-followup-button">
+            Add layer <Plus size={14} />
+          </button>
+        </form>
+      </section>
     )}
 
     <div className="preference-strip" data-testid="preference-strip">
@@ -561,27 +645,42 @@ function Library({ picks, query, setQuery, category, setCategory, favorites, set
 }
 
 function HistoryView({ history, onReopen }) {
+  // Group: originals in chronological order (newest first), each with its follow-ups (oldest first)
+  const byId = new Map(history.map((h) => [h.id, h]));
+  const originals = history.filter((h) => !h.follow_up_to || !byId.has(h.follow_up_to));
+  const followUpsFor = (id) => history
+    .filter((h) => h.follow_up_to === id)
+    .sort((a, b) => (a.created_at || "").localeCompare(b.created_at || ""));
+
   return <section className="page-view narrow" data-testid="history-view">
     <div className="page-heading">
       <div>
         <p className="eyebrow">YOUR TRAIL</p>
         <h1>Thoughts <i>kept.</i></h1>
       </div>
-      <p>A private, anonymous record of the ideas that stayed with you. Tap any card to reopen the pick.</p>
+      <p>A private, anonymous record of the ideas that stayed with you. Tap any card to reopen the pick and layer a follow-up thought.</p>
     </div>
-    {history.length ? (
+    {originals.length ? (
       <div className="history-list">
-        {history.map((item) => (
-          <button key={item.id} className="history-item" onClick={() => onReopen(item)} data-testid={`history-item-${item.id}`}>
+        {originals.map((item) => {
+          const ups = followUpsFor(item.id);
+          return <button key={item.id} className="history-item" onClick={() => onReopen(item)} data-testid={`history-item-${item.id}`}>
             <div>
               <span className="category-tag">{item.rating}/5 stars</span>
               <h2>{item.pick_title}</h2>
               <p>By {item.author}</p>
-              <span className="history-reopen"><ArrowRight size={13} /> reopen and reread</span>
+              <span className="history-reopen"><ArrowRight size={13} /> reopen and layer a thought</span>
             </div>
-            <blockquote>&ldquo;{item.reflection}&rdquo;</blockquote>
-          </button>
-        ))}
+            <div className="history-thread">
+              <blockquote>&ldquo;{item.reflection}&rdquo;</blockquote>
+              {ups.map((fu) => (
+                <p key={fu.id} className="followup-line" data-testid={`followup-line-${fu.id}`}>
+                  <span className="revisit-arrow">↳</span> &ldquo;{fu.reflection}&rdquo;
+                </p>
+              ))}
+            </div>
+          </button>;
+        })}
       </div>
     ) : (
       <div className="empty-state" data-testid="history-empty-state">Your first reflection will live here.</div>

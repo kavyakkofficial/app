@@ -19,6 +19,9 @@ Build The Literary Roulette, a playful game-like responsive website for anyone w
 - Genre and mood nudges with random fallback.
 - Anonymous session history, saved shelf, source links, and community submissions.
 
+## Implemented (2026-08-11 — session 4)
+- **Follow-Up Reflections**: Tapping any history item opens the pick on the Roulette view with a "REVISITING" panel showing the original reflection, any prior follow-ups (indented with ↳), and an input to layer a fresh thought. Backend accepts `follow_up_to` on `/api/reflections`; history now renders originals with their follow-ups nested underneath.
+
 ## Implemented (2026-08-11 — session 3)
 - **Reflection Deep-Dive**: History cards are now clickable; tapping any past reflection re-opens the pick via `/api/picks/{pick_id}`.
 - **Personalization Toggle**: Preference strip includes a Gentle / Bold switch (persisted in localStorage) that increases the ratings-based nudge coefficient from 0.15 → 0.4.

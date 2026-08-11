@@ -54,6 +54,32 @@
 .followup-line{font:italic 14px/1.5 Fraunces,serif;color:var(--muted);margin:0;padding-left:16px}
 .history-time{display:block;font:10px 'DM Mono',monospace;letter-spacing:.1em;color:var(--muted);margin-top:8px;text-transform:uppercase}
 .followup-time{margin-left:8px;font:9px 'DM Mono',monospace;letter-spacing:.08em;color:#a19c8f;text-transform:uppercase;font-style:normal}
+.streak-history{background:var(--paper);border:1px solid var(--line);padding:20px 22px;margin:0 0 22px}
+.streak-history-heading{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px}
+.streak-history-heading small{color:var(--muted);font:11px 'DM Mono',monospace}
+.streak-history-row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(120px,1fr);gap:10px;overflow-x:auto;padding-bottom:4px}
+.streak-week{border:1px solid var(--line);padding:12px 12px 10px;display:grid;gap:5px;background:#faf6ec;position:relative}
+.streak-week.current{border-color:var(--orange);box-shadow:0 0 0 2px rgba(207,91,56,.14)}
+.streak-week.earned{background:var(--green);color:var(--paper);border-color:var(--green)}
+.streak-week b{font:600 13px Fraunces,serif;line-height:1.2}
+.streak-week small{font:10px 'DM Mono',monospace;color:var(--muted);letter-spacing:.05em}
+.streak-week.earned small{color:#d3e0d6}
+.streak-week-dot{width:22px;height:22px;border:1px solid var(--line);display:grid;place-items:center;color:var(--muted);background:#fff}
+.streak-week.earned .streak-week-dot{background:var(--yellow);color:var(--ink);border-color:var(--yellow)}
+.reading-calendar{background:var(--paper);border:1px solid var(--line);padding:22px 24px;margin:0 0 22px}
+.calendar-heading{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px}
+.calendar-heading small{color:var(--muted);font:11px 'DM Mono',monospace}
+.calendar-months{display:flex;gap:44px;color:var(--muted);font:10px 'DM Mono',monospace;letter-spacing:.08em;margin:0 0 6px 6px;text-transform:uppercase}
+.calendar-grid{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,14px);grid-auto-columns:14px;gap:3px}
+.cal-cell{width:14px;height:14px;background:#ece4d1;border-radius:2px}
+.cal-cell.empty{background:transparent}
+.cal-cell.level-0{background:#ece4d1}
+.cal-cell.level-1{background:#f0c8a6}
+.cal-cell.level-2{background:#e2986a}
+.cal-cell.level-3{background:#cf5b38}
+.cal-cell.level-4{background:#8f3b21}
+.calendar-legend{margin-top:14px;display:flex;align-items:center;gap:5px;color:var(--muted);font:10px 'DM Mono',monospace}
+.calendar-legend .cal-cell{width:10px;height:10px}
 .spin-actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
 .tertiary-button{border:1px solid var(--ink);background:transparent;color:var(--ink);padding:15px 22px;display:inline-flex;align-items:center;gap:9px;font-weight:700;font-size:12px}
 .tertiary-button:hover:not(:disabled){background:var(--ink);color:var(--paper)}

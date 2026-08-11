@@ -85,6 +85,8 @@ export default function App() {
   });
   const [revisiting, setRevisiting] = useState(null);
   const [followUpText, setFollowUpText] = useState("");
+  const [streakHistory, setStreakHistory] = useState([]);
+  const [calendar, setCalendar] = useState({ days: [], start: "", end: "" });
 
   const favoriteIds = useMemo(() => new Set(favorites.map((f) => f.id)), [favorites]);
   const isFavorite = pick && favoriteIds.has(pick.id);
@@ -124,6 +126,20 @@ export default function App() {
     } catch (e) { /* ignore */ }
   }, []);
 
+  const refreshStreakHistory = useCallback(async () => {
+    try {
+      const data = await api(`/streak/history?session_id=${sessionId}&weeks=10`);
+      setStreakHistory(data.weeks || []);
+    } catch (e) { /* ignore */ }
+  }, [sessionId]);
+
+  const refreshCalendar = useCallback(async () => {
+    try {
+      const data = await api(`/reflections/calendar?session_id=${sessionId}&days=84`);
+      setCalendar(data || { days: [] });
+    } catch (e) { /* ignore */ }
+  }, [sessionId]);
+
   useEffect(() => {
     api("/picks").then((d) => setPicks(d.picks || [])).catch(() => {});
     refreshReflections();
@@ -131,7 +147,9 @@ export default function App() {
     refreshChallenge();
     refreshStreak();
     refreshEditor();
-  }, [refreshReflections, refreshFavorites, refreshChallenge, refreshStreak, refreshEditor]);
+    refreshStreakHistory();
+    refreshCalendar();
+  }, [refreshReflections, refreshFavorites, refreshChallenge, refreshStreak, refreshEditor, refreshStreakHistory, refreshCalendar]);
 
   // First draw on mount
   useEffect(() => {
@@ -204,6 +222,8 @@ export default function App() {
       setUnlocked(true);
       refreshReflections();
       refreshStreak();
+      refreshStreakHistory();
+      refreshCalendar();
       toast.success("Reflection recorded. The next draw is yours.");
     } catch {
       toast.error("Your reflection could not be saved.");
@@ -257,6 +277,8 @@ export default function App() {
       });
       setFollowUpText("");
       refreshReflections();
+      refreshStreakHistory();
+      refreshCalendar();
       toast.success("A new layer added to your thought.");
     } catch {
       toast.error("The follow-up could not be saved.");
@@ -346,6 +368,7 @@ export default function App() {
       )}
       {page === "challenge" && (
         <Challenge challenge={challenge} streak={streak}
+          streakHistory={streakHistory} calendar={calendar}
           onDraw={() => spin("challenge")} onOpen={openPick} />
       )}
       {page === "library" && (
@@ -565,7 +588,7 @@ function Roulette({ pick, spinning, unlocked, reflection, setReflection, rating,
   </section>;
 }
 
-function Challenge({ challenge, streak, onDraw, onOpen }) {
+function Challenge({ challenge, streak, streakHistory, calendar, onDraw, onOpen }) {
   if (!challenge) return <div className="empty-state" data-testid="challenge-loading">Loading this week&rsquo;s challenge…</div>;
   const { theme, picks, seconds_remaining } = challenge;
   const days = Math.floor((seconds_remaining || 0) / 86400);
@@ -574,6 +597,9 @@ function Challenge({ challenge, streak, onDraw, onOpen }) {
   const streakGoal = streak?.goal ?? 5;
   const streakEarned = streak?.earned;
   const pct = Math.min(100, Math.round((streakCount / streakGoal) * 100));
+
+  const maxDayCount = Math.max(1, ...(calendar?.days || []).map((d) => d.count || 0));
+
   return <section className="page-view" data-testid="challenge-view">
     <div className="page-heading">
       <div>
@@ -599,6 +625,31 @@ function Challenge({ challenge, streak, onDraw, onOpen }) {
       </p>
     </div>
 
+    {streakHistory && streakHistory.length > 0 && (
+      <div className="streak-history" data-testid="streak-history">
+        <div className="streak-history-heading">
+          <p className="eyebrow"><Flame size={12} /> RECENT WEEKS</p>
+          <small>{streakHistory.filter((w) => w.earned).length} badge{streakHistory.filter((w) => w.earned).length === 1 ? "" : "s"} in the last {streakHistory.length}</small>
+        </div>
+        <div className="streak-history-row">
+          {streakHistory.map((w) => (
+            <div key={w.week_index}
+              className={`streak-week ${w.earned ? "earned" : ""} ${w.is_current ? "current" : ""}`}
+              data-testid={`streak-week-${w.week_index}`}
+              title={`${w.theme_title} · ${w.start} → ${w.end} · ${w.count}/${w.goal}${w.earned ? " · badge earned" : ""}`}>
+              <span className="streak-week-dot"><Flame size={10} /></span>
+              <b>{w.theme_title}</b>
+              <small>{w.start.slice(5)} · {w.count}/{w.goal}</small>
+            </div>
+          ))}
+        </div>
+      </div>
+    )}
+
+    {calendar?.days?.length > 0 && (
+      <ReadingCalendar days={calendar.days} maxCount={maxDayCount} />
+    )}
+
     <div className="challenge-action">
       <button className="primary-button" onClick={onDraw} data-testid="challenge-draw-button">
         Draw from this theme <ArrowRight size={16} />
@@ -623,6 +674,58 @@ function Challenge({ challenge, streak, onDraw, onOpen }) {
       ))}
     </div>
   </section>;
+}
+
+function ReadingCalendar({ days, maxCount }) {
+  // Chunk into weeks starting from the earliest day; each column is a week (Sun–Sat)
+  // We display as a grid of 7 rows x N columns
+  const firstDate = new Date(days[0].date + "T00:00:00Z");
+  const firstDow = firstDate.getUTCDay();
+  const cells = [];
+  for (let i = 0; i < firstDow; i++) cells.push(null);
+  days.forEach((d) => cells.push(d));
+  const totalReflections = days.reduce((sum, d) => sum + (d.count || 0), 0);
+  const activeDays = days.filter((d) => (d.count || 0) > 0).length;
+
+  const monthLabels = [];
+  let lastMonth = null;
+  days.forEach((d) => {
+    const dt = new Date(d.date + "T00:00:00Z");
+    const m = dt.getUTCMonth();
+    if (m !== lastMonth) {
+      monthLabels.push({ date: d.date, month: dt.toLocaleString("en", { month: "short" }) });
+      lastMonth = m;
+    }
+  });
+
+  const level = (count) => {
+    if (!count) return 0;
+    const step = Math.max(1, Math.ceil(maxCount / 4));
+    return Math.min(4, Math.ceil(count / step));
+  };
+
+  return <div className="reading-calendar" data-testid="reading-calendar">
+    <div className="calendar-heading">
+      <p className="eyebrow">READING RHYTHM</p>
+      <small>{activeDays} day{activeDays === 1 ? "" : "s"} · {totalReflections} reflection{totalReflections === 1 ? "" : "s"} in the last {days.length} days</small>
+    </div>
+    <div className="calendar-months" data-testid="calendar-months">
+      {monthLabels.map((m) => <span key={m.date}>{m.month}</span>)}
+    </div>
+    <div className="calendar-grid" data-testid="calendar-grid">
+      {cells.map((cell, i) => cell === null
+        ? <span key={`empty-${i}`} className="cal-cell empty" />
+        : <span key={cell.date}
+            className={`cal-cell level-${level(cell.count)}`}
+            data-testid={`cal-cell-${cell.date}`}
+            title={`${cell.date} · ${cell.count} reflection${cell.count === 1 ? "" : "s"}`} />)}
+    </div>
+    <div className="calendar-legend">
+      <span>less</span>
+      {[0, 1, 2, 3, 4].map((l) => <span key={l} className={`cal-cell level-${l}`} />)}
+      <span>more</span>
+    </div>
+  </div>;
 }
 
 function Library({ picks, query, setQuery, category, setCategory, favorites, setPick }) {

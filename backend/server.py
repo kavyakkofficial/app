@@ -500,6 +500,83 @@ async def streak(session_id: str = Query(...)):
     }
 
 
+@app.get("/api/streak/history")
+async def streak_history(session_id: str = Query(...), weeks: int = 12):
+    """Return per-week streak status for the last N weeks (default 12)."""
+    epoch = datetime(2026, 1, 5, tzinfo=timezone.utc)
+    current = compute_week_index()
+    goal = 5
+    weeks = max(1, min(52, weeks))
+
+    oldest_start = epoch + timedelta(days=max(0, (current - weeks + 1)) * 7)
+    cursor = reflections_col.find({
+        "session_id": session_id,
+        "created_at": {"$gte": oldest_start.isoformat()},
+    })
+    all_refs = [ref async for ref in cursor]
+
+    result = []
+    for offset in range(weeks):
+        w = current - (weeks - 1 - offset)  # oldest → newest
+        if w < 0:
+            continue
+        w_start = epoch + timedelta(days=w * 7)
+        w_end = w_start + timedelta(days=7)
+        theme = WEEKLY_THEMES[w % len(WEEKLY_THEMES)]
+        kws = [kw.lower() for kw in theme["match_any"]]
+
+        matches = 0
+        total = 0
+        for ref in all_refs:
+            ts = ref.get("created_at", "")
+            if ts < w_start.isoformat() or ts >= w_end.isoformat():
+                continue
+            total += 1
+            blob = " ".join(str(ref.get(f, "") or "").lower() for f in ("genre", "culture", "category", "mood"))
+            if any(kw in blob for kw in kws):
+                matches += 1
+
+        result.append({
+            "week_index": w,
+            "theme_slug": theme["slug"],
+            "theme_title": theme["title"],
+            "start": w_start.date().isoformat(),
+            "end": (w_end - timedelta(days=1)).date().isoformat(),
+            "count": matches,
+            "total": total,
+            "goal": goal,
+            "earned": matches >= goal,
+            "is_current": w == current,
+        })
+    return {"weeks": result}
+
+
+@app.get("/api/reflections/calendar")
+async def reflections_calendar(session_id: str = Query(...), days: int = 90):
+    """Return per-day reflection counts for the last N days."""
+    days = max(7, min(365, days))
+    now = datetime.now(timezone.utc)
+    start = (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+    cursor = reflections_col.find({
+        "session_id": session_id,
+        "created_at": {"$gte": start.isoformat()},
+    })
+    counts: Dict[str, int] = {}
+    async for ref in cursor:
+        ts = ref.get("created_at", "")
+        if not ts:
+            continue
+        day = ts[:10]  # YYYY-MM-DD
+        counts[day] = counts.get(day, 0) + 1
+
+    entries = []
+    for i in range(days):
+        d = (start + timedelta(days=i)).date().isoformat()
+        entries.append({"date": d, "count": counts.get(d, 0)})
+    return {"days": entries, "start": start.date().isoformat(), "end": now.date().isoformat()}
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("server:app", host="0.0.0.0", port=8001, reload=True)

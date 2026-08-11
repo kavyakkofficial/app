@@ -1,8 +1,29 @@
-from fastapi import FastAPI, HTTPException, Query
+import os
+import random
+import hashlib
+from datetime import datetime, timezone, timedelta
+from typing import List, Optional, Dict, Any
+
+from fastapi import FastAPI, HTTPException, Query, Header
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from typing import List, Optional
-import random
+from dotenv import load_dotenv
+from motor.motor_asyncio import AsyncIOMotorClient
+
+from picks_seed import CURATED_PICKS, WEEKLY_THEMES
+
+load_dotenv()
+
+MONGO_URL = os.environ.get("MONGO_URL")
+DB_NAME = os.environ.get("DB_NAME", "test_database")
+
+client = AsyncIOMotorClient(MONGO_URL)
+db = client[DB_NAME]
+
+picks_col = db["picks"]
+reflections_col = db["reflections"]
+favorites_col = db["favorites"]
+history_col = db["session_history"]
 
 app = FastAPI(title="The Literary Roulette API")
 
@@ -14,118 +35,43 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Initial Curated Library of High-Quality Literary Picks
-INITIAL_PICKS = [
-    {
-        "id": "pick-1",
-        "title": "The Library of Babel",
-        "author": "Jorge Luis Borges",
-        "category": "Short Story",
-        "genre": "Philosophy / Surrealism",
-        "culture": "Argentine / Latin American",
-        "mood": "Contemplative & Mysterious",
-        "excerpt": "The universe (which others call the Library) is composed of an indefinite, perhaps infinite number of hexagonal galleries, with vast ventilation shafts in the middle, bounded by very low railings...",
-        "source_url": "https://ia800300.us.archive.org/15/items/LabyrinthsJorgeLuisBorges/Labyrinths%20-%20Jorge%20Luis%20Borges.pdf",
-        "read_time": "12 min read"
-    },
-    {
-        "id": "pick-2",
-        "title": "Walking",
-        "author": "Henry David Thoreau",
-        "category": "Essay",
-        "genre": "Nature / Transcendentalism",
-        "culture": "American 19th Century",
-        "mood": "Free-spirited & Grounded",
-        "excerpt": "I wish to speak a word for Nature, for absolute freedom and wildness, as contrasted with a freedom and culture merely civil—to regard man as an inhabitant, or a part and parcel of Nature, rather than a member of society.",
-        "source_url": "https://www.gutenberg.org/files/1022/1022-h/1022-h.htm",
-        "read_time": "25 min read"
-    },
-    {
-        "id": "pick-3",
-        "title": "A Room of One's Own",
-        "author": "Virginia Woolf",
-        "category": "Essay",
-        "genre": "Feminism / Literary Criticism",
-        "culture": "British Modernist",
-        "mood": "Intellectual & Bold",
-        "excerpt": "A woman must have money and a room of her own if she is to write fiction; and that, as you will see, leaves the great problem of the true nature of woman and the true nature of fiction unsolved.",
-        "source_url": "http://gutenberg.net.au/ebooks02/0200791h.html",
-        "read_time": "30 min read"
-    },
-    {
-        "id": "pick-4",
-        "title": "The Overcoat",
-        "author": "Nikolai Gogol",
-        "category": "Short Story",
-        "genre": "Realism / Satire",
-        "culture": "Russian 19th Century",
-        "mood": "Melancholic & Wry",
-        "excerpt": "In a certain department there was a certain official—not a very high one, it must be said—short of stature, somewhat pockmarked, somewhat red-haired, and even somewhat blind in one eye...",
-        "source_url": "https://www.gutenberg.org/files/1342/1342-h/1342-h.htm",
-        "read_time": "35 min read"
-    },
-    {
-        "id": "pick-5",
-        "title": "Self-Reliance",
-        "author": "Ralph Waldo Emerson",
-        "category": "Essay",
-        "genre": "Philosophy / Individualism",
-        "culture": "American Transcendentalist",
-        "mood": "Inspiring & Provocative",
-        "excerpt": "To believe your own thought, to believe that what is true for you in your private heart is true for all men—that is genius. Speak what you think now in hard words and tomorrow speak what tomorrow thinks in hard words...",
-        "source_url": "https://www.gutenberg.org/ebooks/16643",
-        "read_time": "20 min read"
-    },
-    {
-        "id": "pick-6",
-        "title": "The Metamorphosis",
-        "author": "Franz Kafka",
-        "category": "Short Story",
-        "genre": "Absurdism / Psychological",
-        "culture": "Czech / European Modernist",
-        "mood": "Surreal & Unsettling",
-        "excerpt": "One morning, when Gregor Samsa woke from troubled dreams, he found himself transformed in his bed into a horrible vermin. He lay on his armour-like back, and if he lifted his head a little he could see his brown belly...",
-        "source_url": "https://www.gutenberg.org/files/5200/5200-h/5200-h.htm",
-        "read_time": "45 min read"
-    },
-    {
-        "id": "pick-7",
-        "title": "Meditations",
-        "author": "Marcus Aurelius",
-        "category": "Case Study / Philosophy",
-        "genre": "Stoicism / Ancient Wisdom",
-        "culture": "Roman Greco-Roman",
-        "mood": "Wise & Serene",
-        "excerpt": "When you wake up in the morning, tell yourself: The people I deal with today will be meddling, ungrateful, arrogant, dishonest, jealous, and surly. They are like this because they cannot distinguish good from evil...",
-        "source_url": "https://classics.mit.edu/Antoninus/meditations.html",
-        "read_time": "15 min read"
-    },
-    {
-        "id": "pick-8",
-        "title": "The Art of War",
-        "author": "Sun Tzu",
-        "category": "Case Study",
-        "genre": "Strategy / Philosophy",
-        "culture": "Ancient Chinese",
-        "mood": "Strategic & Disciplined",
-        "excerpt": "All warfare is based on deception. Hence, when able to attack, we must seem unable; when using our forces, we must seem inactive; when we are near, we must make the enemy believe we are far away...",
-        "source_url": "https://gutenberg.org/ebooks/132",
-        "read_time": "30 min read"
-    }
-]
 
-# In-memory storage for session data, user library, reflections, and favorites
-picks_db = list(INITIAL_PICKS)
-reflections_db = []
-favorites_db = []
+# ---------- Helpers ----------
+
+def strip_id(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Remove Mongo _id and return a plain JSON-safe dict."""
+    if not doc:
+        return doc
+    doc = dict(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def compute_week_index() -> int:
+    """Deterministic weekly index used to rotate themes."""
+    epoch = datetime(2026, 1, 5, tzinfo=timezone.utc)  # any Monday reference
+    delta = datetime.now(timezone.utc) - epoch
+    return max(0, delta.days // 7)
+
+
+# ---------- Models ----------
 
 class ReflectionRequest(BaseModel):
+    session_id: str = Field(..., min_length=1)
     pick_id: str
     pick_title: str
     author: str
     rating: int = Field(..., ge=1, le=5)
     reflection: str = Field(..., min_length=1)
     genre: Optional[str] = "General"
+    culture: Optional[str] = None
+    category: Optional[str] = None
+    mood: Optional[str] = None
+
 
 class CustomPickRequest(BaseModel):
     title: str = Field(..., min_length=1)
@@ -137,69 +83,242 @@ class CustomPickRequest(BaseModel):
     excerpt: str = Field(..., min_length=1)
     source_url: str = Field(..., min_length=1)
     read_time: Optional[str] = "10 min read"
+    contributor: Optional[str] = "Anonymous"
+
+
+# ---------- Startup: seed curated picks (idempotent) ----------
+
+@app.on_event("startup")
+async def seed_picks():
+    for pick in CURATED_PICKS:
+        await picks_col.update_one(
+            {"id": pick["id"]},
+            {"$set": {**pick, "source": "curated"}},
+            upsert=True,
+        )
+    # Indexes
+    await picks_col.create_index("id", unique=True)
+    await reflections_col.create_index([("session_id", 1), ("created_at", -1)])
+    await favorites_col.create_index([("session_id", 1), ("pick_id", 1)], unique=True)
+    await history_col.create_index([("session_id", 1), ("seen_at", -1)])
+
+
+# ---------- Basic ----------
 
 @app.get("/api/health")
-def health_check():
-    return {"status": "healthy", "total_picks": len(picks_db)}
+async def health_check():
+    total = await picks_col.count_documents({})
+    return {"status": "healthy", "total_picks": total, "week_index": compute_week_index()}
+
+
+# ---------- Picks browsing ----------
 
 @app.get("/api/picks")
-def get_picks(category: Optional[str] = None, genre: Optional[str] = None, mood: Optional[str] = None):
-    results = picks_db
+async def get_picks(
+    category: Optional[str] = None,
+    genre: Optional[str] = None,
+    mood: Optional[str] = None,
+    limit: int = 500,
+):
+    q: Dict[str, Any] = {}
     if category and category != "All":
-        results = [p for p in results if category.lower() in p["category"].lower()]
+        q["category"] = {"$regex": category, "$options": "i"}
     if genre and genre != "All":
-        results = [p for p in results if genre.lower() in p["genre"].lower()]
+        q["genre"] = {"$regex": genre, "$options": "i"}
     if mood and mood != "All":
-        results = [p for p in results if mood.lower() in p["mood"].lower()]
+        q["mood"] = {"$regex": mood, "$options": "i"}
+
+    cursor = picks_col.find(q).limit(limit)
+    results = [strip_id(doc) async for doc in cursor]
     return {"picks": results, "count": len(results)}
 
-@app.get("/api/roulette/spin")
-def spin_roulette(preferred_genre: Optional[str] = None, preferred_mood: Optional[str] = None, exclude_ids: Optional[str] = None):
-    excluded = exclude_ids.split(",") if exclude_ids else []
-    available = [p for p in picks_db if p["id"] not in excluded]
-    
-    if not available:
-        # Reset if all excluded
-        available = picks_db
 
-    # Weighted random if preferences provided
+@app.get("/api/picks/{pick_id}")
+async def get_pick(pick_id: str):
+    doc = await picks_col.find_one({"id": pick_id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Pick not found")
+    return {"pick": strip_id(doc)}
+
+
+# ---------- Roulette: personalized draw ----------
+
+async def _seen_pick_ids(session_id: str, limit: int = 40) -> List[str]:
+    cursor = history_col.find({"session_id": session_id}).sort("seen_at", -1).limit(limit)
+    return [doc["pick_id"] async for doc in cursor]
+
+
+async def _preference_signal(session_id: str) -> Dict[str, Dict[str, float]]:
+    """Build a weighted preference profile from the user's reflections.
+
+    Returns weight maps for genre, culture, category, mood. A rating >= 4
+    is a positive signal; <= 2 is negative; 3 is neutral.
+    """
+    weights = {"genre": {}, "culture": {}, "category": {}, "mood": {}}
+    cursor = reflections_col.find({"session_id": session_id}).sort("created_at", -1).limit(30)
+    async for ref in cursor:
+        rating = ref.get("rating", 3)
+        boost = 0.0
+        if rating >= 5:
+            boost = 1.0
+        elif rating == 4:
+            boost = 0.6
+        elif rating == 3:
+            boost = 0.1
+        elif rating == 2:
+            boost = -0.4
+        else:
+            boost = -0.8
+        for facet in ("genre", "culture", "category", "mood"):
+            value = ref.get(facet)
+            if value:
+                weights[facet][value] = weights[facet].get(value, 0.0) + boost
+    return weights
+
+
+def _pick_weight(pick: Dict[str, Any], prefs: Dict[str, Dict[str, float]]) -> float:
+    """Base weight 1.0 plus small nudges from prefs (kept gentle)."""
+    score = 1.0
+    for facet in ("genre", "culture", "category", "mood"):
+        value = pick.get(facet)
+        if not value:
+            continue
+        # partial match — if any preferred key appears in this pick's value
+        for pref_value, w in prefs[facet].items():
+            if pref_value and pref_value.lower() in value.lower():
+                # 30% weighted personalization: signal caps at ~0.9 additional
+                score += 0.15 * w
+    return max(0.1, score)
+
+
+def _weighted_choice(picks: List[Dict[str, Any]], weights: List[float]) -> Dict[str, Any]:
+    total = sum(weights)
+    r = random.random() * total
+    upto = 0.0
+    for pick, w in zip(picks, weights):
+        upto += w
+        if upto >= r:
+            return pick
+    return picks[-1]
+
+
+async def _record_seen(session_id: str, pick_id: str):
+    await history_col.insert_one({
+        "session_id": session_id,
+        "pick_id": pick_id,
+        "seen_at": now_iso(),
+    })
+
+
+@app.get("/api/roulette/spin")
+async def spin_roulette(
+    session_id: str = Query(...),
+    preferred_genre: Optional[str] = None,
+    preferred_mood: Optional[str] = None,
+    exclude_ids: Optional[str] = None,
+):
+    excluded = set(exclude_ids.split(",")) if exclude_ids else set()
+    seen = set(await _seen_pick_ids(session_id, limit=20))
+    excluded |= seen
+
+    all_picks = [strip_id(doc) async for doc in picks_col.find({})]
+    available = [p for p in all_picks if p["id"] not in excluded]
+    if not available:
+        available = all_picks
+
+    # Nudge with preferences
     matched = available
     if preferred_genre and preferred_genre != "All":
-        genre_matches = [p for p in available if preferred_genre.lower() in p["genre"].lower()]
-        if genre_matches:
-            matched = genre_matches
-
+        m = [p for p in matched if preferred_genre.lower() in p.get("genre", "").lower()]
+        if m:
+            matched = m
     if preferred_mood and preferred_mood != "All":
-        mood_matches = [p for p in matched if preferred_mood.lower() in p["mood"].lower()]
-        if mood_matches:
-            matched = mood_matches
+        m = [p for p in matched if preferred_mood.lower() in p.get("mood", "").lower()]
+        if m:
+            matched = m
 
-    selected = random.choice(matched)
-    return {"pick": selected}
+    prefs = await _preference_signal(session_id)
+    weights = [_pick_weight(p, prefs) for p in matched]
+    selected = _weighted_choice(matched, weights)
+
+    await _record_seen(session_id, selected["id"])
+    return {"pick": selected, "personalized": any(prefs[k] for k in prefs)}
+
+
+@app.get("/api/roulette/surprise")
+async def surprise_me(session_id: str = Query(...)):
+    """Stronger variety guarantee: avoid recent categories, cultures, and genres."""
+    all_picks = [strip_id(doc) async for doc in picks_col.find({})]
+    seen_ids = set(await _seen_pick_ids(session_id, limit=40))
+
+    # Track recently seen facets to actively diversify
+    recent_cursor = history_col.find({"session_id": session_id}).sort("seen_at", -1).limit(10)
+    recent_ids = [doc["pick_id"] async for doc in recent_cursor]
+    recent_docs = [p for p in all_picks if p["id"] in recent_ids]
+    recent_categories = {p.get("category") for p in recent_docs}
+    recent_cultures = {p.get("culture") for p in recent_docs}
+    recent_genres = {p.get("genre") for p in recent_docs}
+
+    # Progressive relaxation
+    tiers = [
+        lambda p: p["id"] not in seen_ids
+                  and p.get("category") not in recent_categories
+                  and p.get("culture") not in recent_cultures
+                  and p.get("genre") not in recent_genres,
+        lambda p: p["id"] not in seen_ids
+                  and (p.get("category") not in recent_categories or p.get("culture") not in recent_cultures),
+        lambda p: p["id"] not in seen_ids,
+        lambda p: True,
+    ]
+
+    pool: List[Dict[str, Any]] = []
+    for tier in tiers:
+        pool = [p for p in all_picks if tier(p)]
+        if pool:
+            break
+
+    selected = random.choice(pool)
+    await _record_seen(session_id, selected["id"])
+    return {"pick": selected, "mode": "surprise"}
+
+
+# ---------- Reflections ----------
 
 @app.post("/api/reflections")
-def save_reflection(req: ReflectionRequest):
-    new_ref = {
-        "id": f"ref-{len(reflections_db) + 1}",
+async def save_reflection(req: ReflectionRequest):
+    ref = {
+        "id": hashlib.sha1(f"{req.session_id}{req.pick_id}{now_iso()}".encode()).hexdigest()[:16],
+        "session_id": req.session_id,
         "pick_id": req.pick_id,
         "pick_title": req.pick_title,
         "author": req.author,
         "rating": req.rating,
         "reflection": req.reflection,
         "genre": req.genre,
-        "timestamp": "Just now"
+        "culture": req.culture,
+        "category": req.category,
+        "mood": req.mood,
+        "created_at": now_iso(),
     }
-    reflections_db.insert(0, new_ref)
-    return {"status": "success", "reflection": new_ref, "total_reflections": len(reflections_db)}
+    await reflections_col.insert_one(ref)
+    total = await reflections_col.count_documents({"session_id": req.session_id})
+    return {"status": "success", "reflection": strip_id(ref), "total_reflections": total}
+
 
 @app.get("/api/reflections")
-def get_reflections():
-    return {"reflections": reflections_db}
+async def get_reflections(session_id: str = Query(...)):
+    cursor = reflections_col.find({"session_id": session_id}).sort("created_at", -1).limit(200)
+    items = [strip_id(doc) async for doc in cursor]
+    return {"reflections": items}
+
+
+# ---------- Custom picks ----------
 
 @app.post("/api/picks/custom")
-def add_custom_pick(req: CustomPickRequest):
-    new_pick = {
-        "id": f"custom-{len(picks_db) + 1}",
+async def add_custom_pick(req: CustomPickRequest):
+    pick_id = f"custom-{hashlib.sha1((req.title + req.author + now_iso()).encode()).hexdigest()[:10]}"
+    pick = {
+        "id": pick_id,
         "title": req.title,
         "author": req.author,
         "category": req.category,
@@ -208,26 +327,106 @@ def add_custom_pick(req: CustomPickRequest):
         "mood": req.mood,
         "excerpt": req.excerpt,
         "source_url": req.source_url,
-        "read_time": req.read_time or "10 min read"
+        "read_time": req.read_time or "10 min read",
+        "contributor": req.contributor or "Anonymous",
+        "source": "community",
+        "created_at": now_iso(),
     }
-    picks_db.append(new_pick)
-    return {"status": "success", "pick": new_pick}
+    await picks_col.insert_one(pick)
+    return {"status": "success", "pick": strip_id(pick)}
+
+
+# ---------- Favorites ----------
 
 @app.get("/api/favorites")
-def get_favorites():
-    fav_items = [p for p in picks_db if p["id"] in favorites_db]
-    return {"favorites": fav_items}
+async def get_favorites(session_id: str = Query(...)):
+    cursor = favorites_col.find({"session_id": session_id})
+    fav_ids = [doc["pick_id"] async for doc in cursor]
+    if not fav_ids:
+        return {"favorites": []}
+    picks = [strip_id(doc) async for doc in picks_col.find({"id": {"$in": fav_ids}})]
+    return {"favorites": picks}
+
 
 @app.post("/api/favorites/toggle/{pick_id}")
-def toggle_favorite(pick_id: str):
-    if pick_id in favorites_db:
-        favorites_db.remove(pick_id)
-        status = "removed"
-    else:
-        favorites_db.append(pick_id)
-        status = "added"
-    return {"status": status, "pick_id": pick_id, "favorites": favorites_db}
+async def toggle_favorite(pick_id: str, session_id: str = Query(...)):
+    existing = await favorites_col.find_one({"session_id": session_id, "pick_id": pick_id})
+    if existing:
+        await favorites_col.delete_one({"session_id": session_id, "pick_id": pick_id})
+        return {"status": "removed", "pick_id": pick_id}
+    await favorites_col.insert_one({
+        "session_id": session_id,
+        "pick_id": pick_id,
+        "created_at": now_iso(),
+    })
+    return {"status": "added", "pick_id": pick_id}
+
+
+# ---------- Weekly challenge ----------
+
+@app.get("/api/challenges/weekly")
+async def weekly_challenge():
+    week = compute_week_index()
+    theme = WEEKLY_THEMES[week % len(WEEKLY_THEMES)]
+
+    # Match picks by tags/culture/genre keywords declared in the theme
+    or_clauses = []
+    for kw in theme["match_any"]:
+        for field in ("genre", "culture", "category", "mood"):
+            or_clauses.append({field: {"$regex": kw, "$options": "i"}})
+    cursor = picks_col.find({"$or": or_clauses}) if or_clauses else picks_col.find({})
+    picks = [strip_id(doc) async for doc in cursor]
+    # Cap the featured list, deterministically shuffled by week
+    rng = random.Random(week)
+    rng.shuffle(picks)
+    picks = picks[:8]
+
+    # Compute time remaining in the current 7-day window
+    epoch = datetime(2026, 1, 5, tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
+    week_start = epoch + timedelta(days=week * 7)
+    week_end = week_start + timedelta(days=7)
+    remaining = int((week_end - now).total_seconds())
+
+    return {
+        "week_index": week,
+        "theme": theme,
+        "picks": picks,
+        "seconds_remaining": max(0, remaining),
+    }
+
+
+@app.get("/api/challenges/draw")
+async def challenge_draw(session_id: str = Query(...)):
+    """Draw a pick from the current weekly challenge pool with variety guarantees."""
+    data = await weekly_challenge()
+    theme_picks = data["picks"]
+    if not theme_picks:
+        raise HTTPException(status_code=404, detail="No picks available for this theme")
+
+    seen_ids = set(await _seen_pick_ids(session_id, limit=40))
+    pool = [p for p in theme_picks if p["id"] not in seen_ids] or theme_picks
+    selected = random.choice(pool)
+    await _record_seen(session_id, selected["id"])
+    return {"pick": selected, "theme": data["theme"]}
+
+
+# ---------- Stats (used for UI hints) ----------
+
+@app.get("/api/stats")
+async def stats(session_id: str = Query(...)):
+    total = await picks_col.count_documents({})
+    reflections = await reflections_col.count_documents({"session_id": session_id})
+    seen = await history_col.count_documents({"session_id": session_id})
+    favorites = await favorites_col.count_documents({"session_id": session_id})
+    return {
+        "total_picks": total,
+        "reflections": reflections,
+        "seen": seen,
+        "favorites": favorites,
+    }
+
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("server:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("server:app", host="0.0.0.0", port=8001, reload=True)

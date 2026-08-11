@@ -3,10 +3,11 @@
 ## Original problem statement
 Build The Literary Roulette, a playful game-like responsive website for anyone who enjoys reading. The core loop is a literary lottery: give the user one surprising, high-quality reading pick at a time from short stories, books, articles, personal essays, and case studies, then require a short one-line reflection and rating before unlocking the next pick. Picks should feel random yet profound, curated for curious minds, sometimes following genres or emerging interests while deliberately introducing diverse cultures, perspectives, emotions, fictional characters, and real-world situations.
 
-## Architecture decisions
-- React frontend with FastAPI JSON endpoints and environment-based API URL.
-- Curated picks and community contributions are served by the backend; anonymous history and shelf are stored in browser local storage.
-- The main flow is a single responsive reading surface with separate Library, History, Shelf, and Contribute views.
+## Architecture
+- React frontend (playful roulette + elegant reading surface, DM Sans + Fraunces typography).
+- FastAPI backend with async Motor MongoDB driver.
+- All session-scoped data (reflections, favorites, history) keyed off a `session_id` stored in `localStorage` — anonymous by design.
+- Curated pool seeded on backend startup (idempotent upsert by pick id).
 
 ## Personas
 - Curious readers seeking a meaningful surprise without recommendation fatigue.
@@ -18,19 +19,26 @@ Build The Literary Roulette, a playful game-like responsive website for anyone w
 - Genre and mood nudges with random fallback.
 - Anonymous session history, saved shelf, source links, and community submissions.
 
-## Implemented (2026-08-11)
+## Implemented (2026-08-11 — session 2)
+- Migrated all persistence from in-memory lists to MongoDB (`picks`, `reflections`, `favorites`, `session_history`).
+- Expanded curated library to 52 diverse open-source picks across Argentine, Russian, Japanese, Chinese, Bengali, Nigerian, Iranian-American, Brazilian, Sri Lankan, Caribbean-American and more.
+- Added **Surprise Me** endpoint (`/api/roulette/surprise`) with progressive variety guarantees (avoids recent category / culture / genre).
+- Added **Weekly Themed Challenges** (`/api/challenges/weekly`, `/api/challenges/draw`) — 8-theme rotation on a deterministic 7-day cycle, each theme surfacing matching picks and a countdown.
+- Added reflection-driven **personalization**: recent ratings gently bias future draws by ~15% per matching facet (genre/culture/category/mood), preserving serendipity.
+- Frontend: added Surprise Me button, weekly-challenge strip on Roulette, dedicated Weekly page with theme card + timer + curated set, hints for personalized/surprise/challenge draws, session-based persistence.
+
+## Implemented (session 1)
 - Rebuilt the roulette view with a locked reflection ritual, rating stars, animated draw state, mood/genre controls, and open-source links.
 - Added responsive library search/filtering, anonymous history, favorites shelf, and contribution form.
-- Connected frontend requests to REACT_APP_BACKEND_URL and verified production build plus API health.
-- Fixed Shelf → Library navigation and contribution validation/default metadata.
 
 ## Prioritized backlog
-- P0: Add durable session-scoped storage if cross-refresh server persistence becomes necessary.
-- P1: Add richer category coverage for articles and personal essays.
-- P1: Add a subtle “why this pick” thread based on previous reflections.
-- P2: Add shareable reflection cards and weekly reading challenges.
+- P1: Optional pick_id existence validation in favorites/reflections to prevent orphan data.
+- P1: Stronger personalization option (toggle: gentle vs. bold).
+- P2: Shareable reflection cards.
+- P2: Weekly-challenge streak badge or "5 in a week" reward moment.
+- P2: Editorial/moderation flow for community submissions.
 
 ## Next tasks
-1. Expand the curated pool with more regions and contemporary open-access writing.
-2. Add source validation and moderation for community submissions.
-3. Introduce gentle interest trails without removing serendipity.
+1. (Optional) Add pick_id validation on write endpoints.
+2. Optional: Split App.js into smaller module files for maintainability.
+3. Editorial/moderation flow for community picks.

@@ -57,29 +57,6 @@ function relativeTime(iso) {
   return `${y} year${y === 1 ? "" : "s"} ago`;
 }
 
-const CONTINENT_KEYWORDS = {
-  "Africa": ["nigeri", "kenyan", "south african", "egyptian", "ethiop", "ghanaian", "zimbabw", "moroccan", "algerian", "senegal", "african (?!ameri)"],
-  "Asia": ["chinese", "indian", "bengali", "japan", "korean", "iranian", "iraqi", "sri lankan", "pakistani", "vietnamese", "thai", "filipino", "indones", "mongol", "tibet", "arab", "turkish"],
-  "Europe": ["british", "french", "german", "italian", "spanish", "portuguese", "russian", "austrian", "dutch", "greek", "roman", "polish", "czech", "swedish", "norwegian", "danish", "finnish", "hungarian", "irish", "scottish", "european", "modernist"],
-  "North America": ["american", "canadian", "mexican", "caribbean", "cuban", "jamaican", "haitian", "harlem"],
-  "South America": ["argentin", "brazilian", "chilean", "colombian", "peruvian", "venezuel", "ecuador", "uruguay", "latin america"],
-  "Oceania": ["australian", "new zealand", "maori", "samoan", "tongan", "fijian", "polynesian"],
-};
-
-const CONTINENT_ORDER = ["North America", "South America", "Europe", "Africa", "Asia", "Oceania"];
-
-function continentFor(culture) {
-  if (!culture) return "Elsewhere";
-  const c = culture.toLowerCase();
-  for (const cont of CONTINENT_ORDER) {
-    for (const kw of CONTINENT_KEYWORDS[cont]) {
-      const re = new RegExp(kw);
-      if (re.test(c)) return cont;
-    }
-  }
-  return "Elsewhere";
-}
-
 export default function App() {
   const [sessionId] = useState(getSessionId);
   const [page, setPage] = useState("roulette");
@@ -220,8 +197,7 @@ export default function App() {
       next.add(culture);
       try { localStorage.setItem("literary-seen-cultures", JSON.stringify([...next])); } catch (e) { /* ignore */ }
       if (prev.size > 0) {
-        const cont = continentFor(culture);
-        toast.success(`New stamp: ${culture}${cont !== "Elsewhere" ? " · " + cont : ""}`, { duration: 3800 });
+        toast.success(`New stamp: ${culture}`, { duration: 3800 });
       }
       return next;
     });
@@ -1018,19 +994,6 @@ function Passport({ passport, onOpen }) {
       if (data.pick && onOpen) onOpen(data.pick);
     } catch { /* ignore */ }
   };
-
-  // Group stamps by continent
-  const byContinent = {};
-  for (const cont of [...CONTINENT_ORDER, "Elsewhere"]) byContinent[cont] = [];
-  for (const s of stamps) {
-    const cont = continentFor(s.culture);
-    (byContinent[cont] || byContinent["Elsewhere"]).push(s);
-  }
-  const continentCounts = Object.fromEntries(
-    Object.entries(byContinent).map(([k, v]) => [k, v.reduce((n, s) => n + s.count, 0)])
-  );
-  const totalContinentsHit = CONTINENT_ORDER.filter((c) => byContinent[c].length > 0).length;
-
   return <section className="page-view" data-testid="passport-view">
     <div className="page-heading">
       <div>
@@ -1040,91 +1003,39 @@ function Passport({ passport, onOpen }) {
       <div className="draw-note">
         <span>STAMPS</span>
         <strong data-testid="passport-culture-count">{passport.total_cultures}</strong>
-        <small>{passport.total_reads} read{passport.total_reads === 1 ? "" : "s"} · {totalContinentsHit}/6 continents</small>
+        <small>{passport.total_reads} read{passport.total_reads === 1 ? "" : "s"} in total</small>
       </div>
     </div>
-
     {stamps.length === 0 ? (
       <div className="empty-state" data-testid="passport-empty">
         Spin the roulette to earn your first stamp.
       </div>
     ) : (
-      <>
-        <ContinentMap counts={continentCounts} />
-
-        {CONTINENT_ORDER.concat(["Elsewhere"]).map((cont) => {
-          const list = byContinent[cont];
-          if (!list.length) return null;
-          return <div key={cont} className="continent-section" data-testid={`continent-section-${cont.replace(/\s+/g, "-")}`}>
-            <div className="continent-heading">
-              <h2>{cont}</h2>
-              <small>{list.length} stamp{list.length === 1 ? "" : "s"} · {continentCounts[cont]} read{continentCounts[cont] === 1 ? "" : "s"}</small>
+      <div className="passport-grid" data-testid="passport-grid">
+        {stamps.map((s) => (
+          <article key={s.culture} className="passport-stamp" data-testid={`passport-stamp-${s.culture}`}>
+            <div className="stamp-ring">
+              <span className="stamp-count">{s.count}</span>
+              <span className="stamp-culture">{s.culture}</span>
+              <span className="stamp-date">{s.latest_seen ? relativeTime(s.latest_seen) : ""}</span>
             </div>
-            <div className="passport-grid">
-              {list.map((s) => (
-                <article key={s.culture} className="passport-stamp" data-testid={`passport-stamp-${s.culture}`}>
-                  <div className="stamp-ring">
-                    <span className="stamp-count">{s.count}</span>
-                    <span className="stamp-culture">{s.culture}</span>
-                    <span className="stamp-date">{s.latest_seen ? relativeTime(s.latest_seen) : ""}</span>
-                  </div>
-                  <div className="stamp-titles">
-                    {s.titles.map((t) => (
-                      <button key={t.id} className="stamp-title" onClick={() => openStampPick(t.id)}
-                        data-testid={`passport-open-${t.id}`}>
-                        <span>{t.title}</span>
-                        <em>{t.author}</em>
-                      </button>
-                    ))}
-                    {s.count > s.titles.length && (
-                      <span className="stamp-more">and {s.count - s.titles.length} more…</span>
-                    )}
-                  </div>
-                </article>
+            <div className="stamp-titles">
+              {s.titles.map((t) => (
+                <button key={t.id} className="stamp-title" onClick={() => openStampPick(t.id)}
+                  data-testid={`passport-open-${t.id}`}>
+                  <span>{t.title}</span>
+                  <em>{t.author}</em>
+                </button>
               ))}
+              {s.count > s.titles.length && (
+                <span className="stamp-more">and {s.count - s.titles.length} more…</span>
+              )}
             </div>
-          </div>;
-        })}
-      </>
-    )}
-  </section>;
-}
-
-function ContinentMap({ counts }) {
-  const layout = [
-    { key: "North America", x: 8, y: 22, w: 24, h: 26 },
-    { key: "South America", x: 20, y: 55, w: 16, h: 34 },
-    { key: "Europe", x: 44, y: 18, w: 14, h: 20 },
-    { key: "Africa", x: 44, y: 40, w: 18, h: 34 },
-    { key: "Asia", x: 62, y: 14, w: 30, h: 34 },
-    { key: "Oceania", x: 74, y: 60, w: 18, h: 18 },
-  ];
-  const hit = (k) => (counts[k] || 0) > 0;
-  return <div className="continent-map" data-testid="continent-map">
-    <div className="continent-map-heading">
-      <p className="eyebrow"><Globe size={12} /> WORLD REACH</p>
-      <small>{CONTINENT_ORDER.filter((c) => hit(c)).length} of 6 continents</small>
-    </div>
-    <div className="world-wrap">
-      <svg viewBox="0 0 100 100" className="world-svg" preserveAspectRatio="none" aria-hidden="true">
-        {layout.map((c) => (
-          <rect key={c.key} x={c.x} y={c.y} width={c.w} height={c.h} rx="3" ry="3"
-            className={hit(c.key) ? "cont-shape hit" : "cont-shape"} />
-        ))}
-      </svg>
-      <div className="world-labels">
-        {layout.map((c) => (
-          <div key={c.key}
-            className={hit(c.key) ? "cont-tile hit" : "cont-tile"}
-            style={{ left: `${c.x + c.w / 2}%`, top: `${c.y + c.h / 2}%` }}
-            data-testid={`cont-tile-${c.key.replace(/\s+/g, "-")}`}>
-            <b>{counts[c.key] || 0}</b>
-            <span>{c.key}</span>
-          </div>
+          </article>
         ))}
       </div>
-    </div>
-  </div>;
+    )}
+  </section>;
 }
 
 function Contribute({ onAdded }) {

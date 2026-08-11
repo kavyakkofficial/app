@@ -19,6 +19,12 @@ Build The Literary Roulette, a playful game-like responsive website for anyone w
 - Genre and mood nudges with random fallback.
 - Anonymous session history, saved shelf, source links, and community submissions.
 
+## Implemented (2026-08-11 — session 3)
+- **Reflection Deep-Dive**: History cards are now clickable; tapping any past reflection re-opens the pick via `/api/picks/{pick_id}`.
+- **Personalization Toggle**: Preference strip includes a Gentle / Bold switch (persisted in localStorage) that increases the ratings-based nudge coefficient from 0.15 → 0.4.
+- **Streak Badges**: New `/api/streak` endpoint counts theme-matching reflections in the current 7-day window; a badge is earned at 5. Progress bar surfaces on the Weekly page and a compact badge sits inside the weekly-challenge strip on Roulette.
+- **Editor Pick Ribbon**: New `/api/picks/editor-daily` returns a deterministic per-day pick with a rotating editor's note; a dismissable ribbon appears at the top of Roulette until the user dismisses it (per-day dismissal in localStorage).
+
 ## Implemented (2026-08-11 — session 2)
 - Migrated all persistence from in-memory lists to MongoDB (`picks`, `reflections`, `favorites`, `session_history`).
 - Expanded curated library to 52 diverse open-source picks across Argentine, Russian, Japanese, Chinese, Bengali, Nigerian, Iranian-American, Brazilian, Sri Lankan, Caribbean-American and more.

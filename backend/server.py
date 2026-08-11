@@ -133,6 +133,29 @@ async def get_picks(
     return {"picks": results, "count": len(results)}
 
 
+@app.get("/api/picks/editor-daily")
+async def editor_daily():
+    """Deterministic hand-picked daily read — same for everyone that day."""
+    all_picks = [strip_id(doc) async for doc in picks_col.find({"source": "curated"}).sort("id", 1)]
+    if not all_picks:
+        raise HTTPException(status_code=404, detail="No curated picks yet")
+    now = datetime.now(timezone.utc)
+    day_of_year = int(now.strftime("%j"))
+    year = now.year
+    idx = (year * 366 + day_of_year) % len(all_picks)
+    pick = all_picks[idx]
+    notes = [
+        "Slow down and start here.",
+        "Perfect for a fifteen-minute window.",
+        "A stranger's afternoon, kindly.",
+        "Read it once. Then read it again.",
+        "Today's doorway.",
+        "A quiet detonation.",
+        "Bring a cup of something warm.",
+    ]
+    return {"pick": pick, "editor_note": notes[day_of_year % len(notes)], "date": now.date().isoformat()}
+
+
 @app.get("/api/picks/{pick_id}")
 async def get_pick(pick_id: str):
     doc = await picks_col.find_one({"id": pick_id})
@@ -176,18 +199,17 @@ async def _preference_signal(session_id: str) -> Dict[str, Dict[str, float]]:
     return weights
 
 
-def _pick_weight(pick: Dict[str, Any], prefs: Dict[str, Dict[str, float]]) -> float:
-    """Base weight 1.0 plus small nudges from prefs (kept gentle)."""
+def _pick_weight(pick: Dict[str, Any], prefs: Dict[str, Dict[str, float]], coeff: float = 0.15) -> float:
+    """Base weight 1.0 plus small nudges from prefs. `coeff` controls strength
+    (0.15 for gentle serendipity, 0.4 for bold personalization)."""
     score = 1.0
     for facet in ("genre", "culture", "category", "mood"):
         value = pick.get(facet)
         if not value:
             continue
-        # partial match — if any preferred key appears in this pick's value
         for pref_value, w in prefs[facet].items():
             if pref_value and pref_value.lower() in value.lower():
-                # 30% weighted personalization: signal caps at ~0.9 additional
-                score += 0.15 * w
+                score += coeff * w
     return max(0.1, score)
 
 
@@ -216,6 +238,7 @@ async def spin_roulette(
     preferred_genre: Optional[str] = None,
     preferred_mood: Optional[str] = None,
     exclude_ids: Optional[str] = None,
+    strength: Optional[str] = "gentle",
 ):
     excluded = set(exclude_ids.split(",")) if exclude_ids else set()
     seen = set(await _seen_pick_ids(session_id, limit=20))
@@ -238,11 +261,16 @@ async def spin_roulette(
             matched = m
 
     prefs = await _preference_signal(session_id)
-    weights = [_pick_weight(p, prefs) for p in matched]
+    coeff = 0.4 if (strength or "").lower() == "bold" else 0.15
+    weights = [_pick_weight(p, prefs, coeff=coeff) for p in matched]
     selected = _weighted_choice(matched, weights)
 
     await _record_seen(session_id, selected["id"])
-    return {"pick": selected, "personalized": any(prefs[k] for k in prefs)}
+    return {
+        "pick": selected,
+        "personalized": any(prefs[k] for k in prefs),
+        "strength": "bold" if coeff > 0.2 else "gentle",
+    }
 
 
 @app.get("/api/roulette/surprise")
@@ -424,6 +452,49 @@ async def stats(session_id: str = Query(...)):
         "reflections": reflections,
         "seen": seen,
         "favorites": favorites,
+    }
+
+
+# ---------- Streak ----------
+
+def _current_week_window():
+    epoch = datetime(2026, 1, 5, tzinfo=timezone.utc)
+    week = compute_week_index()
+    start = epoch + timedelta(days=week * 7)
+    end = start + timedelta(days=7)
+    return start, end, week
+
+
+@app.get("/api/streak")
+async def streak(session_id: str = Query(...)):
+    """Count reflections this week that match the current weekly theme.
+    Badge is awarded once >= 5 matching reflections in the 7-day window."""
+    start, end, week = _current_week_window()
+    theme = WEEKLY_THEMES[week % len(WEEKLY_THEMES)]
+    match_keywords = [kw.lower() for kw in theme["match_any"]]
+
+    cursor = reflections_col.find({
+        "session_id": session_id,
+        "created_at": {"$gte": start.isoformat(), "$lt": end.isoformat()},
+    })
+
+    total_this_week = 0
+    matches = 0
+    async for ref in cursor:
+        total_this_week += 1
+        blob = " ".join(str(ref.get(f, "") or "").lower() for f in ("genre", "culture", "category", "mood"))
+        if any(kw in blob for kw in match_keywords):
+            matches += 1
+
+    goal = 5
+    return {
+        "week_index": week,
+        "theme": theme,
+        "count": matches,
+        "total_this_week": total_this_week,
+        "goal": goal,
+        "earned": matches >= goal,
+        "seconds_remaining": max(0, int((end - datetime.now(timezone.utc)).total_seconds())),
     }
 
 

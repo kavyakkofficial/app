@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowRight, BookOpen, Compass, ExternalLink, Feather, Heart, History,
-  Menu, Plus, Search, Shuffle, Sparkles, Star, Trophy, X
+  ArrowRight, BookOpen, Compass, ExternalLink, Feather, Flame, Heart, History,
+  Menu, Plus, Search, Shuffle, Sparkles, Star, Trophy, X, Zap
 } from "lucide-react";
 import { toast, Toaster } from "sonner";
 
@@ -51,6 +51,13 @@ export default function App() {
   const [drawCount, setDrawCount] = useState(0);
   const [personalized, setPersonalized] = useState(false);
   const [drawMode, setDrawMode] = useState("regular");
+  const [strength, setStrength] = useState(() => localStorage.getItem("literary-strength") || "gentle");
+  const [editor, setEditor] = useState(null);
+  const [streak, setStreak] = useState(null);
+  const [editorDismissed, setEditorDismissed] = useState(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    return localStorage.getItem("literary-editor-dismissed") === today;
+  });
 
   const favoriteIds = useMemo(() => new Set(favorites.map((f) => f.id)), [favorites]);
   const isFavorite = pick && favoriteIds.has(pick.id);
@@ -76,12 +83,28 @@ export default function App() {
     } catch (e) { /* ignore */ }
   }, []);
 
+  const refreshStreak = useCallback(async () => {
+    try {
+      const data = await api(`/streak?session_id=${sessionId}`);
+      setStreak(data);
+    } catch (e) { /* ignore */ }
+  }, [sessionId]);
+
+  const refreshEditor = useCallback(async () => {
+    try {
+      const data = await api(`/picks/editor-daily`);
+      setEditor(data);
+    } catch (e) { /* ignore */ }
+  }, []);
+
   useEffect(() => {
     api("/picks").then((d) => setPicks(d.picks || [])).catch(() => {});
     refreshReflections();
     refreshFavorites();
     refreshChallenge();
-  }, [refreshReflections, refreshFavorites, refreshChallenge]);
+    refreshStreak();
+    refreshEditor();
+  }, [refreshReflections, refreshFavorites, refreshChallenge, refreshStreak, refreshEditor]);
 
   // First draw on mount
   useEffect(() => {
@@ -104,7 +127,7 @@ export default function App() {
       } else if (mode === "challenge") {
         data = await api(`/challenges/draw?session_id=${sessionId}`);
       } else {
-        const params = new URLSearchParams({ session_id: sessionId });
+        const params = new URLSearchParams({ session_id: sessionId, strength });
         if (genres !== "All") params.set("preferred_genre", genres);
         if (mood !== "All") params.set("preferred_mood", mood);
         if (pick) params.set("exclude_ids", pick.id);
@@ -151,10 +174,33 @@ export default function App() {
       });
       setUnlocked(true);
       refreshReflections();
+      refreshStreak();
       toast.success("Reflection recorded. The next draw is yours.");
     } catch {
       toast.error("Your reflection could not be saved.");
     }
+  };
+
+  const toggleStrength = () => {
+    const next = strength === "gentle" ? "bold" : "gentle";
+    setStrength(next);
+    localStorage.setItem("literary-strength", next);
+    toast.success(next === "bold" ? "Bolder tailored draws." : "Back to gentle serendipity.");
+  };
+
+  const openReflection = async (reflectionItem) => {
+    try {
+      const data = await api(`/picks/${reflectionItem.pick_id}`);
+      if (data.pick) openPick(data.pick);
+    } catch {
+      toast.error("That reading has walked off the shelf.");
+    }
+  };
+
+  const dismissEditor = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    localStorage.setItem("literary-editor-dismissed", today);
+    setEditorDismissed(true);
   };
 
   const toggleFavorite = async () => {
@@ -220,10 +266,15 @@ export default function App() {
           mood={mood} setMood={setMood}
           isFavorite={isFavorite} toggleFavorite={toggleFavorite}
           personalized={personalized} drawMode={drawMode}
-          challenge={challenge} onOpenChallenge={() => changePage("challenge")} />
+          strength={strength} toggleStrength={toggleStrength}
+          challenge={challenge} onOpenChallenge={() => changePage("challenge")}
+          editor={editor} editorDismissed={editorDismissed} dismissEditor={dismissEditor}
+          openEditorPick={() => editor && openPick(editor.pick)}
+          streak={streak} />
       )}
       {page === "challenge" && (
-        <Challenge challenge={challenge} onDraw={() => spin("challenge")} onOpen={openPick} />
+        <Challenge challenge={challenge} streak={streak}
+          onDraw={() => spin("challenge")} onOpen={openPick} />
       )}
       {page === "library" && (
         <Library picks={filtered} query={query} setQuery={setQuery}
@@ -231,7 +282,7 @@ export default function App() {
           favorites={favoriteIds} setPick={openPick} />
       )}
       {page === "history" && (
-        <HistoryView history={history} />
+        <HistoryView history={history} onReopen={openReflection} />
       )}
       {page === "favorites" && (
         <Favorites picks={favorites} setPick={openPick} />
@@ -252,12 +303,29 @@ export default function App() {
 
 function Roulette({ pick, spinning, unlocked, reflection, setReflection, rating, setRating,
   submitReflection, spin, drawCount, genres, setGenres, mood, setMood,
-  isFavorite, toggleFavorite, personalized, drawMode, challenge, onOpenChallenge }) {
+  isFavorite, toggleFavorite, personalized, drawMode, strength, toggleStrength,
+  challenge, onOpenChallenge, editor, editorDismissed, dismissEditor, openEditorPick, streak }) {
   if (!pick) return <div className="empty-state" data-testid="roulette-loading">Opening the reading room…</div>;
 
   const drawNum = String(drawCount + 1).padStart(2, "0");
+  const showEditor = editor && !editorDismissed && editor.pick.id !== pick.id;
+  const badgeEarned = streak?.earned;
+  const streakProgress = streak ? `${streak.count}/${streak.goal}` : null;
 
   return <section className="roulette-view" data-testid="roulette-view">
+    {showEditor && (
+      <div className="editor-ribbon" data-testid="editor-ribbon">
+        <span className="editor-eyebrow"><Zap size={12} /> TODAY'S EDITOR PICK</span>
+        <button className="editor-body" onClick={openEditorPick} data-testid="editor-open-button">
+          <b>{editor.pick.title}</b>
+          <span>By {editor.pick.author} · {editor.editor_note}</span>
+        </button>
+        <button className="editor-dismiss" onClick={dismissEditor} data-testid="editor-dismiss-button" aria-label="Dismiss">
+          <X size={14} />
+        </button>
+      </div>
+    )}
+
     <div className="roulette-intro">
       <div>
         <p className="eyebrow"><Sparkles size={14} /> THE NEXT DRAW</p>
@@ -276,6 +344,11 @@ function Roulette({ pick, spinning, unlocked, reflection, setReflection, rating,
         <span className="challenge-eyebrow"><Trophy size={13} /> THIS WEEK</span>
         <span className="challenge-title">{challenge.theme.title}</span>
         <span className="challenge-sub">{challenge.theme.subtitle}</span>
+        {streak && (
+          <span className={badgeEarned ? "streak-badge earned" : "streak-badge"} data-testid="streak-badge">
+            <Flame size={12} /> {badgeEarned ? "Earned" : streakProgress}
+          </span>
+        )}
         <span className="challenge-cta">Enter <ArrowRight size={14} /></span>
       </button>
     )}
@@ -292,6 +365,16 @@ function Roulette({ pick, spinning, unlocked, reflection, setReflection, rating,
           {["All", "Contemplative", "Melancholic", "Serene", "Urgent", "Playful", "Wistful", "Bracing", "Chilling", "Curious"].map((m) => <option key={m}>{m}</option>)}
         </select>
       </label>
+      <button
+        type="button"
+        className={strength === "bold" ? "strength-toggle bold" : "strength-toggle"}
+        onClick={toggleStrength}
+        data-testid="strength-toggle-button"
+        title="Choose how much your ratings shape draws"
+      >
+        <Sparkles size={12} />
+        {strength === "bold" ? "Bold" : "Gentle"}
+      </button>
       {personalized && drawMode === "regular" && <span className="hint" data-testid="personalized-hint"><Sparkles size={12} /> shaped by your ratings</span>}
       {drawMode === "surprise" && <span className="hint surprise" data-testid="surprise-hint"><Shuffle size={12} /> variety guaranteed</span>}
       {drawMode === "challenge" && <span className="hint challenge" data-testid="challenge-hint"><Trophy size={12} /> weekly theme</span>}
@@ -372,11 +455,15 @@ function Roulette({ pick, spinning, unlocked, reflection, setReflection, rating,
   </section>;
 }
 
-function Challenge({ challenge, onDraw, onOpen }) {
+function Challenge({ challenge, streak, onDraw, onOpen }) {
   if (!challenge) return <div className="empty-state" data-testid="challenge-loading">Loading this week&rsquo;s challenge…</div>;
   const { theme, picks, seconds_remaining } = challenge;
   const days = Math.floor((seconds_remaining || 0) / 86400);
   const hours = Math.floor(((seconds_remaining || 0) % 86400) / 3600);
+  const streakCount = streak?.count ?? 0;
+  const streakGoal = streak?.goal ?? 5;
+  const streakEarned = streak?.earned;
+  const pct = Math.min(100, Math.round((streakCount / streakGoal) * 100));
   return <section className="page-view" data-testid="challenge-view">
     <div className="page-heading">
       <div>
@@ -389,6 +476,19 @@ function Challenge({ challenge, onDraw, onOpen }) {
         <small>a new theme every 7 days</small>
       </div>
     </div>
+
+    <div className={streakEarned ? "streak-card earned" : "streak-card"} data-testid="streak-card">
+      <div className="streak-heading">
+        <span className="eyebrow"><Flame size={13} /> {streakEarned ? "BADGE EARNED" : "STREAK PROGRESS"}</span>
+        <b data-testid="streak-count">{streakCount} / {streakGoal}</b>
+      </div>
+      <div className="streak-bar"><div className="streak-fill" style={{ width: pct + "%" }} /></div>
+      <p>{streakEarned
+        ? "You earned this week's badge. Keep going — the streak stays quiet, the reading stays loud."
+        : `Reflect on ${streakGoal - streakCount} more read${streakGoal - streakCount === 1 ? "" : "s"} matching this theme to earn the weekly badge.`}
+      </p>
+    </div>
+
     <div className="challenge-action">
       <button className="primary-button" onClick={onDraw} data-testid="challenge-draw-button">
         Draw from this theme <ArrowRight size={16} />
@@ -460,26 +560,27 @@ function Library({ picks, query, setQuery, category, setCategory, favorites, set
   </section>;
 }
 
-function HistoryView({ history }) {
+function HistoryView({ history, onReopen }) {
   return <section className="page-view narrow" data-testid="history-view">
     <div className="page-heading">
       <div>
         <p className="eyebrow">YOUR TRAIL</p>
         <h1>Thoughts <i>kept.</i></h1>
       </div>
-      <p>A private, anonymous record of the ideas that stayed with you.</p>
+      <p>A private, anonymous record of the ideas that stayed with you. Tap any card to reopen the pick.</p>
     </div>
     {history.length ? (
       <div className="history-list">
         {history.map((item) => (
-          <article key={item.id} className="history-item" data-testid={`history-item-${item.id}`}>
+          <button key={item.id} className="history-item" onClick={() => onReopen(item)} data-testid={`history-item-${item.id}`}>
             <div>
               <span className="category-tag">{item.rating}/5 stars</span>
               <h2>{item.pick_title}</h2>
               <p>By {item.author}</p>
+              <span className="history-reopen"><ArrowRight size={13} /> reopen and reread</span>
             </div>
             <blockquote>&ldquo;{item.reflection}&rdquo;</blockquote>
-          </article>
+          </button>
         ))}
       </div>
     ) : (

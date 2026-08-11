@@ -98,6 +98,19 @@
 .recap-highlight b{font:600 17px Fraunces,serif}
 .recap-highlight em{font:italic 14px/1.5 Fraunces,serif;color:#4b4f47}
 .recap-open{display:inline-flex;align-items:center;gap:5px;color:var(--orange);font:11px 'DM Mono',monospace;letter-spacing:.06em;text-transform:uppercase;justify-self:flex-start;margin-top:2px}
+.passport-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px}
+.passport-stamp{background:var(--paper);border:1px solid var(--line);padding:20px 22px;display:grid;gap:16px;position:relative;overflow:hidden}
+.passport-stamp::before{content:"";position:absolute;top:-40px;right:-40px;width:120px;height:120px;border:2px dashed var(--orange);border-radius:50%;opacity:.12;transform:rotate(12deg)}
+.stamp-ring{display:grid;gap:4px;padding-bottom:14px;border-bottom:1px dashed var(--line);position:relative;z-index:1}
+.stamp-count{font:600 42px/1 Fraunces,serif;color:var(--orange)}
+.stamp-culture{font:600 20px Fraunces,serif;letter-spacing:-.01em}
+.stamp-date{font:10px 'DM Mono',monospace;color:var(--muted);letter-spacing:.1em;text-transform:uppercase}
+.stamp-titles{display:grid;gap:8px}
+.stamp-title{background:none;border:0;text-align:left;padding:6px 0;color:var(--ink);border-bottom:1px solid transparent;display:grid;gap:2px;transition:border-color .15s ease}
+.stamp-title:hover{border-bottom-color:var(--orange)}
+.stamp-title span{font:600 14px Fraunces,serif}
+.stamp-title em{font:italic 12px/1.4 Fraunces,serif;color:var(--muted)}
+.stamp-more{font:11px 'DM Mono',monospace;color:var(--muted);letter-spacing:.08em}
 .spin-actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
 .tertiary-button{border:1px solid var(--ink);background:transparent;color:var(--ink);padding:15px 22px;display:inline-flex;align-items:center;gap:9px;font-weight:700;font-size:12px}
 .tertiary-button:hover:not(:disabled){background:var(--ink);color:var(--paper)}

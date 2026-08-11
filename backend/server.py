@@ -635,6 +635,65 @@ async def theme_recap(session_id: str = Query(...), week_index: Optional[int] = 
     }
 
 
+@app.get("/api/passport")
+async def reader_passport(session_id: str = Query(...)):
+    """Return a passport-style grouping of every culture the reader has opened."""
+    cursor = history_col.find({"session_id": session_id}).sort("seen_at", -1)
+    seen: Dict[str, str] = {}
+    order: List[str] = []
+    async for doc in cursor:
+        pid = doc.get("pick_id")
+        if not pid:
+            continue
+        if pid not in seen:
+            seen[pid] = doc.get("seen_at", "")
+            order.append(pid)
+
+    if not seen:
+        return {"stamps": [], "total_reads": 0, "total_cultures": 0, "first_seen": None, "latest_seen": None}
+
+    picks = [strip_id(p) async for p in picks_col.find({"id": {"$in": list(seen.keys())}})]
+    pick_by_id = {p["id"]: p for p in picks}
+
+    by_culture: Dict[str, Dict[str, Any]] = {}
+    for pid in order:
+        p = pick_by_id.get(pid)
+        if not p:
+            continue
+        culture = (p.get("culture") or "Unknown").strip() or "Unknown"
+        entry = by_culture.setdefault(culture, {
+            "culture": culture,
+            "count": 0,
+            "titles": [],
+            "latest_seen": "",
+            "first_seen": "",
+        })
+        entry["count"] += 1
+        if len(entry["titles"]) < 4:
+            entry["titles"].append({
+                "id": p["id"],
+                "title": p.get("title"),
+                "author": p.get("author"),
+                "category": p.get("category"),
+            })
+        ts = seen.get(pid, "")
+        if ts and ts > entry["latest_seen"]:
+            entry["latest_seen"] = ts
+        if ts and (not entry["first_seen"] or ts < entry["first_seen"]):
+            entry["first_seen"] = ts
+
+    stamps = sorted(by_culture.values(), key=lambda s: (-s["count"], s["culture"]))
+    all_ts = [s["latest_seen"] for s in stamps if s["latest_seen"]]
+    all_first = [s["first_seen"] for s in stamps if s["first_seen"]]
+    return {
+        "stamps": stamps,
+        "total_reads": sum(s["count"] for s in stamps),
+        "total_cultures": len(stamps),
+        "first_seen": min(all_first) if all_first else None,
+        "latest_seen": max(all_ts) if all_ts else None,
+    }
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("server:app", host="0.0.0.0", port=8001, reload=True)

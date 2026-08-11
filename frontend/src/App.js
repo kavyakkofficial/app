@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowRight, BookOpen, Compass, ExternalLink, Feather, Flame, Heart, History,
+  ArrowRight, BookOpen, Compass, ExternalLink, Feather, Flame, Globe, Heart, History,
   Menu, Plus, Search, Shuffle, Sparkles, Star, Trophy, X, Zap
 } from "lucide-react";
 import { toast, Toaster } from "sonner";
@@ -12,6 +12,7 @@ const navItems = [
   ["challenge", "Weekly", Trophy],
   ["library", "Library", BookOpen],
   ["history", "History", History],
+  ["passport", "Passport", Globe],
   ["contribute", "Contribute", Plus],
 ];
 
@@ -93,6 +94,7 @@ export default function App() {
     const today = new Date().toISOString().slice(0, 10);
     return localStorage.getItem("literary-nudge-dismissed") === today;
   });
+  const [passport, setPassport] = useState(null);
 
   const favoriteIds = useMemo(() => new Set(favorites.map((f) => f.id)), [favorites]);
   const isFavorite = pick && favoriteIds.has(pick.id);
@@ -153,6 +155,13 @@ export default function App() {
     } catch (e) { /* ignore */ }
   }, [sessionId]);
 
+  const refreshPassport = useCallback(async () => {
+    try {
+      const data = await api(`/passport?session_id=${sessionId}`);
+      setPassport(data || null);
+    } catch (e) { /* ignore */ }
+  }, [sessionId]);
+
   useEffect(() => {
     api("/picks").then((d) => setPicks(d.picks || [])).catch(() => {});
     refreshReflections();
@@ -163,7 +172,8 @@ export default function App() {
     refreshStreakHistory();
     refreshCalendar();
     refreshRecap();
-  }, [refreshReflections, refreshFavorites, refreshChallenge, refreshStreak, refreshEditor, refreshStreakHistory, refreshCalendar, refreshRecap]);
+    refreshPassport();
+  }, [refreshReflections, refreshFavorites, refreshChallenge, refreshStreak, refreshEditor, refreshStreakHistory, refreshCalendar, refreshRecap, refreshPassport]);
 
   // First draw on mount
   useEffect(() => {
@@ -203,6 +213,7 @@ export default function App() {
         setFollowUpText("");
         setDrawCount((n) => n + (initial ? 0 : 1));
         setPage("roulette");
+        refreshPassport();
         if (mode === "surprise") toast.success("A wildly different draw arrives.");
         else if (mode === "challenge") toast.success(`From this week's theme: ${data.theme?.title || ""}`);
         else if (!initial) toast.success("A new reading has entered the room.");
@@ -429,6 +440,9 @@ export default function App() {
       )}
       {page === "history" && (
         <HistoryView history={history} onReopen={openReflection} />
+      )}
+      {page === "passport" && (
+        <Passport passport={passport} onOpen={openPick} />
       )}
       {page === "favorites" && (
         <Favorites picks={favorites} setPick={openPick} />
@@ -947,6 +961,59 @@ function Favorites({ picks, setPick }) {
       </div>
     ) : (
       <div className="empty-state" data-testid="favorites-empty-state">Save a reading to build your shelf.</div>
+    )}
+  </section>;
+}
+
+function Passport({ passport, onOpen }) {
+  if (!passport) return <div className="empty-state" data-testid="passport-loading">Preparing your passport…</div>;
+  const stamps = passport.stamps || [];
+  const openStampPick = async (id) => {
+    try {
+      const data = await api(`/picks/${id}`);
+      if (data.pick && onOpen) onOpen(data.pick);
+    } catch { /* ignore */ }
+  };
+  return <section className="page-view" data-testid="passport-view">
+    <div className="page-heading">
+      <div>
+        <p className="eyebrow"><Globe size={13} /> READER PASSPORT</p>
+        <h1>Places your <i>reading</i> has been.</h1>
+      </div>
+      <div className="draw-note">
+        <span>STAMPS</span>
+        <strong data-testid="passport-culture-count">{passport.total_cultures}</strong>
+        <small>{passport.total_reads} read{passport.total_reads === 1 ? "" : "s"} in total</small>
+      </div>
+    </div>
+    {stamps.length === 0 ? (
+      <div className="empty-state" data-testid="passport-empty">
+        Spin the roulette to earn your first stamp.
+      </div>
+    ) : (
+      <div className="passport-grid" data-testid="passport-grid">
+        {stamps.map((s) => (
+          <article key={s.culture} className="passport-stamp" data-testid={`passport-stamp-${s.culture}`}>
+            <div className="stamp-ring">
+              <span className="stamp-count">{s.count}</span>
+              <span className="stamp-culture">{s.culture}</span>
+              <span className="stamp-date">{s.latest_seen ? relativeTime(s.latest_seen) : ""}</span>
+            </div>
+            <div className="stamp-titles">
+              {s.titles.map((t) => (
+                <button key={t.id} className="stamp-title" onClick={() => openStampPick(t.id)}
+                  data-testid={`passport-open-${t.id}`}>
+                  <span>{t.title}</span>
+                  <em>{t.author}</em>
+                </button>
+              ))}
+              {s.count > s.titles.length && (
+                <span className="stamp-more">and {s.count - s.titles.length} more…</span>
+              )}
+            </div>
+          </article>
+        ))}
+      </div>
     )}
   </section>;
 }

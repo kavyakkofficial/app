@@ -31,6 +31,31 @@ function api(path, options) {
   });
 }
 
+function relativeTime(iso) {
+  if (!iso) return "";
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return "";
+  const diff = Math.max(0, Date.now() - then);
+  const s = Math.floor(diff / 1000);
+  if (s < 45) return "just now";
+  const m = Math.floor(s / 60);
+  if (m < 2) return "a minute ago";
+  if (m < 60) return `${m} minutes ago`;
+  const h = Math.floor(m / 60);
+  if (h < 2) return "an hour ago";
+  if (h < 24) return `${h} hours ago`;
+  const d = Math.floor(h / 24);
+  if (d < 2) return "yesterday";
+  if (d < 7) return `${d} days ago`;
+  const w = Math.floor(d / 7);
+  const words = ["", "one", "two", "three", "four"];
+  if (w < 5) return `${words[w]} week${w === 1 ? "" : "s"} ago`;
+  const mo = Math.floor(d / 30);
+  if (mo < 12) return `${mo} month${mo === 1 ? "" : "s"} ago`;
+  const y = Math.floor(d / 365);
+  return `${y} year${y === 1 ? "" : "s"} ago`;
+}
+
 export default function App() {
   const [sessionId] = useState(getSessionId);
   const [page, setPage] = useState("roulette");
@@ -405,7 +430,7 @@ function Roulette({ pick, spinning, unlocked, reflection, setReflection, rating,
       <section className="revisit-panel" data-testid="revisit-panel">
         <div className="revisit-heading">
           <div>
-            <p className="eyebrow">REVISITING · {revisiting.rating}/5</p>
+            <p className="eyebrow">REVISITING · {revisiting.rating}/5 · <span data-testid="revisit-original-time">{relativeTime(revisiting.created_at)}</span></p>
             <h3>You wrote before:</h3>
           </div>
           <button className="revisit-close" onClick={onExitRevisit} data-testid="revisit-close-button" aria-label="Exit revisit">
@@ -418,6 +443,7 @@ function Roulette({ pick, spinning, unlocked, reflection, setReflection, rating,
             {followUps.slice().reverse().map((fu) => (
               <li key={fu.id} data-testid={`revisit-followup-${fu.id}`}>
                 <span className="revisit-arrow">↳</span> &ldquo;{fu.reflection}&rdquo;
+                <span className="followup-time" data-testid={`revisit-followup-time-${fu.id}`}>{relativeTime(fu.created_at)}</span>
               </li>
             ))}
           </ul>
@@ -669,6 +695,7 @@ function HistoryView({ history, onReopen }) {
               <span className="category-tag">{item.rating}/5 stars</span>
               <h2>{item.pick_title}</h2>
               <p>By {item.author}</p>
+              <span className="history-time" data-testid={`history-time-${item.id}`}>{relativeTime(item.created_at)}</span>
               <span className="history-reopen"><ArrowRight size={13} /> reopen and layer a thought</span>
             </div>
             <div className="history-thread">
@@ -676,6 +703,7 @@ function HistoryView({ history, onReopen }) {
               {ups.map((fu) => (
                 <p key={fu.id} className="followup-line" data-testid={`followup-line-${fu.id}`}>
                   <span className="revisit-arrow">↳</span> &ldquo;{fu.reflection}&rdquo;
+                  <span className="followup-time" data-testid={`followup-time-${fu.id}`}>{relativeTime(fu.created_at)}</span>
                 </p>
               ))}
             </div>

@@ -52,6 +52,8 @@
 .revisit-form .primary-button:disabled{opacity:.5;cursor:not-allowed}
 .history-thread{display:flex;flex-direction:column;gap:8px}
 .followup-line{font:italic 14px/1.5 Fraunces,serif;color:var(--muted);margin:0;padding-left:16px}
+.history-time{display:block;font:10px 'DM Mono',monospace;letter-spacing:.1em;color:var(--muted);margin-top:8px;text-transform:uppercase}
+.followup-time{margin-left:8px;font:9px 'DM Mono',monospace;letter-spacing:.08em;color:#a19c8f;text-transform:uppercase;font-style:normal}
 .spin-actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
 .tertiary-button{border:1px solid var(--ink);background:transparent;color:var(--ink);padding:15px 22px;display:inline-flex;align-items:center;gap:9px;font-weight:700;font-size:12px}
 .tertiary-button:hover:not(:disabled){background:var(--ink);color:var(--paper)}

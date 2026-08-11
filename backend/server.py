@@ -577,6 +577,64 @@ async def reflections_calendar(session_id: str = Query(...), days: int = 90):
     return {"days": entries, "start": start.date().isoformat(), "end": now.date().isoformat()}
 
 
+@app.get("/api/challenges/recap")
+async def theme_recap(session_id: str = Query(...), week_index: Optional[int] = None):
+    """Return a short recap of a completed week's reading + reflections
+    inside that week's theme. Defaults to the immediately-previous week."""
+    epoch = datetime(2026, 1, 5, tzinfo=timezone.utc)
+    current = compute_week_index()
+    target = current - 1 if week_index is None else int(week_index)
+    if target < 0:
+        return {"available": False, "reason": "no previous week"}
+
+    theme = WEEKLY_THEMES[target % len(WEEKLY_THEMES)]
+    kws = [kw.lower() for kw in theme["match_any"]]
+    w_start = epoch + timedelta(days=target * 7)
+    w_end = w_start + timedelta(days=7)
+
+    cursor = reflections_col.find({
+        "session_id": session_id,
+        "created_at": {"$gte": w_start.isoformat(), "$lt": w_end.isoformat()},
+        "follow_up_to": None,
+    })
+
+    matches: List[Dict[str, Any]] = []
+    total = 0
+    async for ref in cursor:
+        total += 1
+        blob = " ".join(str(ref.get(f, "") or "").lower() for f in ("genre", "culture", "category", "mood"))
+        if any(kw in blob for kw in kws):
+            matches.append(strip_id(ref))
+
+    if not matches and total == 0:
+        return {"available": False, "week_index": target, "theme": theme}
+
+    matches.sort(key=lambda r: (r.get("rating", 0), r.get("created_at", "")), reverse=True)
+    top = matches[0] if matches else None
+    unique_picks = []
+    seen_ids = set()
+    for r in matches:
+        pid = r.get("pick_id")
+        if pid and pid not in seen_ids:
+            unique_picks.append({"pick_id": pid, "title": r.get("pick_title"), "author": r.get("author"), "rating": r.get("rating")})
+            seen_ids.add(pid)
+
+    return {
+        "available": True,
+        "week_index": target,
+        "theme": theme,
+        "start": w_start.date().isoformat(),
+        "end": (w_end - timedelta(days=1)).date().isoformat(),
+        "matching_count": len(matches),
+        "total_count": total,
+        "goal": 5,
+        "earned": len(matches) >= 5,
+        "top_reflection": top,
+        "picks": unique_picks[:6],
+        "is_current": target == current,
+    }
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("server:app", host="0.0.0.0", port=8001, reload=True)

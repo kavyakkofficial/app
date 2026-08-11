@@ -80,6 +80,24 @@
 .cal-cell.level-4{background:#8f3b21}
 .calendar-legend{margin-top:14px;display:flex;align-items:center;gap:5px;color:var(--muted);font:10px 'DM Mono',monospace}
 .calendar-legend .cal-cell{width:10px;height:10px}
+.nudge-banner{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;background:#fdefe4;border:1px solid var(--orange);color:var(--ink);padding:11px 16px;margin-bottom:20px}
+.nudge-eyebrow{display:inline-flex;align-items:center;gap:6px;font:10px 'DM Mono',monospace;letter-spacing:.14em;color:var(--orange);border:1px solid var(--orange);padding:5px 8px;background:#fff}
+.nudge-body{font-size:13px;line-height:1.5}
+.nudge-body b{font-family:Fraunces,serif;font-weight:600}
+.nudge-dismiss{background:none;border:0;color:var(--muted);padding:6px}
+.nudge-dismiss:hover{color:var(--orange)}
+.recap-card{background:var(--paper);border:1px solid var(--line);border-left:4px solid var(--green);padding:22px 24px;margin:0 0 22px;display:grid;gap:16px}
+.recap-card.earned{border-left-color:var(--yellow);background:linear-gradient(135deg,#fbf4d4 0%,var(--paper) 60%)}
+.recap-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
+.recap-heading h3{font:600 24px Fraunces,serif;margin:0}
+.recap-copy{color:var(--muted);font-size:13px;line-height:1.55;margin:8px 0 0;max-width:520px}
+.recap-dismiss{background:none;border:0;color:var(--muted);padding:6px}
+.recap-dismiss:hover{color:var(--orange)}
+.recap-highlight{display:grid;gap:6px;text-align:left;background:#faf6ec;border:1px dashed var(--line);padding:14px 18px;color:var(--ink);cursor:pointer;transition:transform .18s ease,box-shadow .18s ease}
+.recap-highlight:hover{transform:translateY(-2px);box-shadow:4px 4px 0 #e4dccd}
+.recap-highlight b{font:600 17px Fraunces,serif}
+.recap-highlight em{font:italic 14px/1.5 Fraunces,serif;color:#4b4f47}
+.recap-open{display:inline-flex;align-items:center;gap:5px;color:var(--orange);font:11px 'DM Mono',monospace;letter-spacing:.06em;text-transform:uppercase;justify-self:flex-start;margin-top:2px}
 .spin-actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
 .tertiary-button{border:1px solid var(--ink);background:transparent;color:var(--ink);padding:15px 22px;display:inline-flex;align-items:center;gap:9px;font-weight:700;font-size:12px}
 .tertiary-button:hover:not(:disabled){background:var(--ink);color:var(--paper)}

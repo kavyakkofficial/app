@@ -87,6 +87,12 @@ export default function App() {
   const [followUpText, setFollowUpText] = useState("");
   const [streakHistory, setStreakHistory] = useState([]);
   const [calendar, setCalendar] = useState({ days: [], start: "", end: "" });
+  const [recap, setRecap] = useState(null);
+  const [recapDismissed, setRecapDismissed] = useState(() => localStorage.getItem("literary-recap-dismissed") || "");
+  const [nudgeDismissed, setNudgeDismissed] = useState(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    return localStorage.getItem("literary-nudge-dismissed") === today;
+  });
 
   const favoriteIds = useMemo(() => new Set(favorites.map((f) => f.id)), [favorites]);
   const isFavorite = pick && favoriteIds.has(pick.id);
@@ -140,6 +146,13 @@ export default function App() {
     } catch (e) { /* ignore */ }
   }, [sessionId]);
 
+  const refreshRecap = useCallback(async () => {
+    try {
+      const data = await api(`/challenges/recap?session_id=${sessionId}`);
+      setRecap(data && data.available ? data : null);
+    } catch (e) { /* ignore */ }
+  }, [sessionId]);
+
   useEffect(() => {
     api("/picks").then((d) => setPicks(d.picks || [])).catch(() => {});
     refreshReflections();
@@ -149,7 +162,8 @@ export default function App() {
     refreshEditor();
     refreshStreakHistory();
     refreshCalendar();
-  }, [refreshReflections, refreshFavorites, refreshChallenge, refreshStreak, refreshEditor, refreshStreakHistory, refreshCalendar]);
+    refreshRecap();
+  }, [refreshReflections, refreshFavorites, refreshChallenge, refreshStreak, refreshEditor, refreshStreakHistory, refreshCalendar, refreshRecap]);
 
   // First draw on mount
   useEffect(() => {
@@ -224,6 +238,7 @@ export default function App() {
       refreshStreak();
       refreshStreakHistory();
       refreshCalendar();
+      refreshRecap();
       toast.success("Reflection recorded. The next draw is yours.");
     } catch {
       toast.error("Your reflection could not be saved.");
@@ -290,6 +305,40 @@ export default function App() {
     localStorage.setItem("literary-editor-dismissed", today);
     setEditorDismissed(true);
   };
+
+  const dismissRecap = () => {
+    if (!recap) return;
+    const key = String(recap.week_index);
+    localStorage.setItem("literary-recap-dismissed", key);
+    setRecapDismissed(key);
+  };
+
+  const dismissNudge = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    localStorage.setItem("literary-nudge-dismissed", today);
+    setNudgeDismissed(true);
+  };
+
+  // Nudge shows when: user has a live streak (count > 0) but not yet earned,
+  // less than 2 days remain in the week, and they didn't reflect today.
+  const showNudge = useMemo(() => {
+    if (nudgeDismissed || !streak) return false;
+    if (streak.earned) return false;
+    if ((streak.count ?? 0) < 1) return false;
+    const remaining = streak.seconds_remaining ?? 999999;
+    if (remaining > 2 * 86400) return false;
+    const today = new Date().toISOString().slice(0, 10);
+    const reflectedToday = (calendar?.days || []).some((d) => d.date === today && d.count > 0);
+    return !reflectedToday;
+  }, [nudgeDismissed, streak, calendar]);
+
+  const nudgeInfo = streak ? {
+    remaining: streak.count && streak.goal ? streak.goal - streak.count : 0,
+    theme: streak.theme?.title,
+    hoursLeft: Math.max(1, Math.floor((streak.seconds_remaining || 0) / 3600)),
+  } : null;
+
+  const showRecap = recap && String(recap.week_index) !== recapDismissed;
 
   const toggleFavorite = async () => {
     if (!pick) return;
@@ -361,6 +410,7 @@ export default function App() {
           editor={editor} editorDismissed={editorDismissed} dismissEditor={dismissEditor}
           openEditorPick={() => editor && openPick(editor.pick)}
           streak={streak}
+          nudge={showNudge ? nudgeInfo : null} dismissNudge={dismissNudge}
           revisiting={revisiting} followUpText={followUpText}
           setFollowUpText={setFollowUpText} submitFollowUp={submitFollowUp}
           followUps={revisiting ? history.filter((h) => h.follow_up_to === revisiting.id) : []}
@@ -369,6 +419,7 @@ export default function App() {
       {page === "challenge" && (
         <Challenge challenge={challenge} streak={streak}
           streakHistory={streakHistory} calendar={calendar}
+          recap={showRecap ? recap : null} dismissRecap={dismissRecap}
           onDraw={() => spin("challenge")} onOpen={openPick} />
       )}
       {page === "library" && (
@@ -400,6 +451,7 @@ function Roulette({ pick, spinning, unlocked, reflection, setReflection, rating,
   submitReflection, spin, drawCount, genres, setGenres, mood, setMood,
   isFavorite, toggleFavorite, personalized, drawMode, strength, toggleStrength,
   challenge, onOpenChallenge, editor, editorDismissed, dismissEditor, openEditorPick, streak,
+  nudge, dismissNudge,
   revisiting, followUpText, setFollowUpText, submitFollowUp, followUps, onExitRevisit }) {
   if (!pick) return <div className="empty-state" data-testid="roulette-loading">Opening the reading room…</div>;
 
@@ -447,6 +499,18 @@ function Roulette({ pick, spinning, unlocked, reflection, setReflection, rating,
         )}
         <span className="challenge-cta">Enter <ArrowRight size={14} /></span>
       </button>
+    )}
+
+    {nudge && (
+      <div className="nudge-banner" data-testid="streak-nudge">
+        <span className="nudge-eyebrow"><Flame size={12} /> STREAK ALERT</span>
+        <span className="nudge-body">
+          {nudge.remaining} more read{nudge.remaining === 1 ? "" : "s"} in <b>{nudge.theme}</b> to earn this week's badge — about {nudge.hoursLeft} hour{nudge.hoursLeft === 1 ? "" : "s"} left.
+        </span>
+        <button className="nudge-dismiss" onClick={dismissNudge} data-testid="nudge-dismiss-button" aria-label="Dismiss">
+          <X size={14} />
+        </button>
+      </div>
     )}
 
     {revisiting && (
@@ -588,7 +652,7 @@ function Roulette({ pick, spinning, unlocked, reflection, setReflection, rating,
   </section>;
 }
 
-function Challenge({ challenge, streak, streakHistory, calendar, onDraw, onOpen }) {
+function Challenge({ challenge, streak, streakHistory, calendar, recap, dismissRecap, onDraw, onOpen }) {
   if (!challenge) return <div className="empty-state" data-testid="challenge-loading">Loading this week&rsquo;s challenge…</div>;
   const { theme, picks, seconds_remaining } = challenge;
   const days = Math.floor((seconds_remaining || 0) / 86400);
@@ -624,6 +688,8 @@ function Challenge({ challenge, streak, streakHistory, calendar, onDraw, onOpen 
         : `Reflect on ${streakGoal - streakCount} more read${streakGoal - streakCount === 1 ? "" : "s"} matching this theme to earn the weekly badge.`}
       </p>
     </div>
+
+    {recap && <RecapCard recap={recap} onDismiss={dismissRecap} onOpen={onOpen} />}
 
     {streakHistory && streakHistory.length > 0 && (
       <div className="streak-history" data-testid="streak-history">
@@ -674,6 +740,48 @@ function Challenge({ challenge, streak, streakHistory, calendar, onDraw, onOpen 
       ))}
     </div>
   </section>;
+}
+
+function RecapCard({ recap, onDismiss, onOpen }) {
+  const openTop = async () => {
+    if (!recap.top_reflection) return;
+    try {
+      const data = await api(`/picks/${recap.top_reflection.pick_id}`);
+      if (data.pick && onOpen) onOpen(data.pick);
+    } catch { /* ignore */ }
+  };
+  return <div className={`recap-card ${recap.earned ? "earned" : ""}`} data-testid="recap-card">
+    <div className="recap-heading">
+      <div>
+        <p className="eyebrow"><Trophy size={12} /> LAST WEEK · {recap.theme.title}</p>
+        <h3 data-testid="recap-title">
+          {recap.earned
+            ? `You earned the ${recap.theme.title} badge`
+            : recap.matching_count > 0
+              ? `A quiet ${recap.theme.title} week`
+              : `${recap.total_count} reflection${recap.total_count === 1 ? "" : "s"} outside the theme`}
+        </h3>
+        <p className="recap-copy" data-testid="recap-copy">
+          {recap.earned
+            ? `${recap.matching_count} reads inside the theme, ${recap.total_count} in total. That's how a rhythm starts.`
+            : `You reflected on ${recap.total_count} read${recap.total_count === 1 ? "" : "s"} last week` +
+              (recap.matching_count > 0 ? `, ${recap.matching_count} inside the theme.` : ".") +
+              ` This week's a fresh page.`}
+        </p>
+      </div>
+      <button className="recap-dismiss" onClick={onDismiss} data-testid="recap-dismiss-button" aria-label="Dismiss">
+        <X size={16} />
+      </button>
+    </div>
+    {recap.top_reflection && (
+      <button className="recap-highlight" onClick={openTop} data-testid="recap-open-top-button">
+        <span className="eyebrow">HIGHLIGHT · {recap.top_reflection.rating}/5</span>
+        <b>{recap.top_reflection.pick_title}</b>
+        <em>&ldquo;{recap.top_reflection.reflection}&rdquo;</em>
+        <span className="recap-open">Reopen <ArrowRight size={13} /></span>
+      </button>
+    )}
+  </div>;
 }
 
 function ReadingCalendar({ days, maxCount }) {
